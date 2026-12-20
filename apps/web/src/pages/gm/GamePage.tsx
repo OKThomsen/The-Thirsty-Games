@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
 import {
   Bars,
+  Caches,
   BaseMap,
   Cornucopia,
   FitZone,
@@ -380,6 +381,26 @@ export function GamePage() {
             🧪 Move tributes (drag their markers on the map)
           </label>
         )}
+        <h3>Trades</h3>
+        {state.trades.length === 0 ? (
+          <p className="muted small">No trades yet.</p>
+        ) : (
+          <ul className="battle-list">
+            {state.trades.slice(0, 8).map((t) => (
+              <li key={t.id} className={t.status === 'done' ? 'muted' : ''}>
+                <div className="small">
+                  🤝 <strong>{t.from.name}</strong> {t.from.ok && '✅'} gives{' '}
+                  {t.from.items.map((k) => itemIcon(k)).join(' ') || 'nothing'} ·{' '}
+                  <strong>{t.to.name}</strong> {t.to.ok && '✅'} gives{' '}
+                  {t.to.items.map((k) => itemIcon(k)).join(' ') || 'nothing'}
+                </div>
+                <div className="small muted">
+                  {t.status === 'done' ? 'Done' : 'Open'} · {timeAgo(t.endedAt ?? t.createdAt)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
         <h3>Battles</h3>
         <BattleList
           battles={state.battles}
@@ -419,6 +440,7 @@ export function GamePage() {
         )}
         <Cornucopia position={state.cornucopia} />
         <Bars hotspots={state.hotspots} />
+        <Caches caches={state.caches} />
         {state.tributes.map((t) => {
           // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.
           const position =

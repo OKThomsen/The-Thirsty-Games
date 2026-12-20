@@ -13,7 +13,7 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import type { Position } from '../types';
-import { timeAgo } from '../format';
+import { itemIcon, itemName, timeAgo } from '../format';
 
 /** OpenStreetMap's own tiles: free, no API key. Darkened with CSS (.map .leaflet-tile-pane). */
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -66,6 +66,7 @@ const icon = (className: string, html: string, size = 30) =>
 
 export const icons = {
   bar: icon('pin-bar', '🍺'),
+  cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
   tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me') =>
     L.divIcon({
@@ -125,6 +126,25 @@ export function Bars({
             </Tooltip>
           </Marker>
         </span>
+      ))}
+    </>
+  );
+}
+
+/** Items left on the ground. */
+export function Caches({
+  caches,
+}: {
+  caches: { id: number; lat: number; lng: number; items: string[] }[];
+}) {
+  return (
+    <>
+      {caches.map((c) => (
+        <Marker key={c.id} position={c} icon={icons.cache}>
+          <Tooltip direction="top" offset={[0, -10]}>
+            {c.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(', ')}
+          </Tooltip>
+        </Marker>
       ))}
     </>
   );

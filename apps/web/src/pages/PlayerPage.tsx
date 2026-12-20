@@ -1,4 +1,11 @@
-import { distanceM, inSlot, insideCircle, slotOf, type LatLng } from '@thirsty/core';
+import {
+  CACHE_VISIBLE_M,
+  distanceM,
+  inSlot,
+  insideCircle,
+  slotOf,
+  type LatLng,
+} from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
@@ -6,6 +13,7 @@ import { useLogout } from '../auth';
 import { FallenOverlay } from '../components/FallenOverlay';
 import {
   Bars,
+  Caches,
   BaseMap,
   Cornucopia,
   FitZone,
@@ -15,7 +23,8 @@ import {
   Zone,
 } from '../components/GameMap';
 import { useServerConfig } from '../config';
-import { BarLoot } from '../components/BarLoot';
+import { LootPile } from '../components/BarLoot';
+import { StartTrade, TradePanel, type TradeInput } from '../components/Trade';
 import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
 import { HpBar } from '../components/HpBar';
 import { Inventory } from '../components/Inventory';
@@ -161,9 +170,22 @@ export function PlayerPage({ name }: { name: string }) {
         : null;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+  const trading = useMutation({
+    mutationFn: (input: TradeInput | { tributeId: number }) =>
+      'tributeId' in input
+        ? api('/me/trade', { method: 'POST', body: input })
+        : api('/me/trade/act', { method: 'POST', body: input }),
+    onSettled: refresh,
+  });
+  const tradeError =
+    trading.error instanceof ApiError
+      ? (trading.error.code && errorText[trading.error.code]) || 'Something went wrong.'
+      : trading.error
+        ? 'Something went wrong.'
+        : null;
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
-      api<{ leftAt?: string | null }>(`/me/${path}`, { method: 'POST', body }),
+      api<{ leftAt?: string | null; cache?: boolean }>(`/me/${path}`, { method: 'POST', body }),
     onSuccess: (result, { path, body }) => {
       const item = (body as { item?: string }).item;
       if (path === 'take' && item) setNotice(`${itemIcon(item)} You took the ${itemName(item)}.`);
@@ -171,7 +193,9 @@ export function PlayerPage({ name }: { name: string }) {
         setNotice(
           result?.leftAt
             ? `You left the ${itemName(item)} at ${result.leftAt}.`
-            : `You threw away the ${itemName(item)}.`,
+            : result?.cache
+              ? `🎒 You left the ${itemName(item)} on the ground here. Anyone within ${CACHE_VISIBLE_M} m can see it.`
+              : `You threw away the ${itemName(item)}.`,
         );
       }
       return refresh();
@@ -223,7 +247,16 @@ export function PlayerPage({ name }: { name: string }) {
           busy={fight.isPending}
           error={fightError}
           onAct={(input) => fight.mutate(input)}
+          onLoot={(item, swap) =>
+            act.mutate({
+              path: 'take',
+              body: { battleId: battle.id, item, ...(swap ? { swap } : {}) },
+            })
+          }
+          lootError={actError}
+          lootBusy={act.isPending}
           onClose={() => {
+            if (battle.spoils) act.mutate({ path: 'battle/loot-done', body: {} });
             setSeenBattle(battle.id);
             fight.reset();
           }}
@@ -287,6 +320,7 @@ export function PlayerPage({ name }: { name: string }) {
         <Hazards hazards={game.hazards} />
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
+        <Caches caches={game.caches} />
         {me.position && <TributeMarker name={name} position={me.position} alive={me.alive} me />}
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
@@ -330,9 +364,52 @@ export function PlayerPage({ name }: { name: string }) {
         </>
       )}
 
+      {running && me.alive && !(battle && battle.status !== 'ended') && (
+        <>
+          {tradeError && <p className="error">{tradeError}</p>}
+          {data.trade ? (
+            <TradePanel
+              trade={data.trade}
+              items={me.items}
+              busy={trading.isPending}
+              onAct={(input) => trading.mutate(input)}
+            />
+          ) : (
+            <StartTrade
+              tributes={game.tributes}
+              busy={trading.isPending}
+              onStart={(tributeId) => trading.mutate({ tributeId })}
+            />
+          )}
+        </>
+      )}
+
+      {me.alive &&
+        running &&
+        game.caches.map((cache) => (
+          <LootPile
+            key={cache.id}
+            className="at-bar"
+            title="🎒 Items on the ground"
+            empty="Nothing left."
+            stock={cache.items}
+            items={me.items}
+            busy={act.isPending}
+            onTake={(item, swap) =>
+              act.mutate({
+                path: 'take',
+                body: { cacheId: cache.id, item, ...(swap ? { swap } : {}) },
+              })
+            }
+          />
+        ))}
+
       {me.alive && atBar && (
-        <BarLoot
-          bar={atBar}
+        <LootPile
+          className="at-bar"
+          title={`🍺 You are at ${atBar.name}`}
+          empty="Nothing left here. Wait for an airdrop."
+          stock={atBar.stock}
           items={me.items}
           busy={act.isPending}
           onTake={(item, swap) =>

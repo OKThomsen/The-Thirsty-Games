@@ -22,7 +22,11 @@ export function describeItem(key: string): string {
 }
 
 export const errorText: Record<string, string> = {
-  busy: 'Finish your current battle first.',
+  busy: 'Finish what you are doing first (a battle or a trade).',
+  too_far: 'You are too far away from it.',
+  changed: 'The trade changed. Look again before you confirm.',
+  they_cant: 'They can’t do this trade any more (missing an item or no room). Look again.',
+  no_trade: 'That trade is over.',
   not_available: 'That tribute can’t fight right now.',
   yourself: 'You can’t fight yourself.',
   no_battle: 'That battle is over.',

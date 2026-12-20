@@ -159,7 +159,7 @@ export function Inventory({
                       done();
                     }}
                   >
-                    {atBar ? `Leave at ${atBar}` : 'Throw away'}
+                    {atBar ? `Leave at ${atBar}` : 'Leave it here'}
                   </button>
                   <button className="small" onClick={() => setConfirmDrop(false)}>
                     Keep

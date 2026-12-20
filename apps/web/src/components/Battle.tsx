@@ -9,7 +9,11 @@ import {
 import { useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { BattleLogEntry, MyBattle, Side } from '../types';
+import { LootPile } from './BarLoot';
 import { HpBar } from './HpBar';
+
+const clock = (iso: string) =>
+  `at ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
 const FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const weapon = (key: string | null) =>
@@ -102,6 +106,9 @@ export function BattleScreen({
   error,
   onAct,
   onClose,
+  onLoot,
+  lootError,
+  lootBusy,
 }: {
   battle: MyBattle;
   me: { name: string; hp: number; maxHp: number; items: string[] };
@@ -109,6 +116,10 @@ export function BattleScreen({
   error: string | null;
   onAct: (input: BattleInput) => void;
   onClose: () => void;
+  /** Takes an item from the fallen (winner only). */
+  onLoot: (item: string, swap?: string) => void;
+  lootError: string | null;
+  lootBusy: boolean;
 }) {
   const [fleeing, setFleeing] = useState(false);
   const { side, opponent } = battle;
@@ -141,8 +152,27 @@ export function BattleScreen({
       <>
         <h2>{title}</h2>
         {battle.outcome === 'killed' && !won && <p>Join the gamemaster for a drink.</p>}
+        {battle.spoils && (
+          <>
+            {lootError && <p className="error">{lootError}</p>}
+            <LootPile
+              title={`💰 Loot ${them}`}
+              empty="Nothing left."
+              stock={battle.spoils}
+              items={me.items}
+              busy={lootBusy}
+              onTake={onLoot}
+            >
+              <p className="muted small">
+                Whatever you leave stays here: in the bar if you’re at one, otherwise on the ground
+                for anyone who comes close.
+                {battle.lootUntil && ` Left automatically ${clock(battle.lootUntil)}.`}
+              </p>
+            </LootPile>
+          </>
+        )}
         <button className="primary" onClick={onClose}>
-          Close
+          {battle.spoils && battle.spoils.length > 0 ? 'Done: leave the rest' : 'Close'}
         </button>
       </>
     );

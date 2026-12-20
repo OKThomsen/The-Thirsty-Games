@@ -1,38 +1,47 @@
 import { hasRoomFor, inSlot, slotOf } from '@thirsty/core';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describeItem, itemIcon, itemName } from '../format';
-import type { GameHotspot } from '../types';
 import { ItemTile } from './Inventory';
 
 /**
- * Everything lying at the bar the player is at. Tap to take; with no room, pick what to leave
- * here in its place.
+ * A pile of items the player can take from: a bar's stock, a cache on the ground, or what the
+ * fallen left. Tap to take; with no room, pick what to leave here in its place.
  */
-export function BarLoot({
-  bar,
+export function LootPile({
+  title,
+  empty,
+  stock,
   items,
   busy,
   onTake,
+  className = '',
+  children,
 }: {
-  bar: GameHotspot;
+  title: ReactNode;
+  /** Shown when nothing is left. */
+  empty: string;
+  stock: string[];
+  /** What the player carries. */
   items: string[];
   busy: boolean;
   onTake: (item: string, swap?: string) => void;
+  className?: string;
+  children?: ReactNode;
 }) {
   const [choosing, setChoosing] = useState<string | null>(null);
   const swapOptions = choosing ? [...new Set(inSlot(items, slotOf(choosing)))] : [];
   return (
-    <section className="card at-bar">
-      <h3>🍺 You are at {bar.name}</h3>
-      {bar.stock.length === 0 ? (
-        <p className="muted small">Nothing left here. Wait for an airdrop.</p>
+    <section className={`card ${className}`}>
+      <h3>{title}</h3>
+      {stock.length === 0 ? (
+        <p className="muted small">{empty}</p>
       ) : (
         <>
           <p className="muted small">
-            {bar.stock.length} item{bar.stock.length === 1 ? '' : 's'} here. Tap one to take it.
+            {stock.length} item{stock.length === 1 ? '' : 's'} here. Tap one to take it.
           </p>
           <div className="tiles">
-            {bar.stock.map((key, i) => (
+            {stock.map((key, i) => (
               <ItemTile
                 key={`${key}-${i}`}
                 itemKey={key}
@@ -79,6 +88,7 @@ export function BarLoot({
           </div>
         </div>
       )}
+      {children}
     </section>
   );
 }

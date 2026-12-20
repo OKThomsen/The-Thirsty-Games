@@ -27,7 +27,16 @@ export type GameStatus = 'setup' | 'running' | 'finished';
  */
 export interface GameEvent {
   id: number;
-  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage' | 'gamemaker' | 'battle';
+  kind:
+    | 'fallen'
+    | 'airdrop'
+    | 'sponsor'
+    | 'hazard'
+    | 'zone'
+    | 'damage'
+    | 'gamemaker'
+    | 'battle'
+    | 'trade';
   tributeId: number | null;
   message: string | null;
   fallen: string[];
@@ -72,6 +81,8 @@ export interface GameState {
   news: GameEvent[];
   /** Newest first: open battles and the last ones that ended. */
   battles: GmBattle[];
+  trades: GmTrade[];
+  caches: (Cache & { createdAt: string })[];
 }
 
 export interface GameSummary {
@@ -125,7 +136,10 @@ export interface MyGame {
     news: GameEvent[];
     /** The other tributes, to pick an opponent (alive or not is secret). */
     tributes: { id: number; name: string }[];
+    /** Caches close enough to see. */
+    caches: Cache[];
   } | null;
+  trade?: MyTrade | null;
   /** The player's open battle, or one that ended in the last few minutes. */
   battle?: MyBattle | null;
   me?: {
@@ -171,6 +185,9 @@ interface BattleBase {
 export interface MyBattle extends BattleBase {
   side: Side;
   myWeapon: string | null;
+  /** What the fallen left, for the winner to loot (null otherwise or once done). */
+  spoils: string[] | null;
+  lootUntil: string | null;
   opponent: { name: string; hp: number; maxHp: number; weapon: string | null; ready: boolean };
 }
 
@@ -178,4 +195,32 @@ export interface MyBattle extends BattleBase {
 export interface GmBattle extends BattleBase {
   attacker: { id: number; name: string; weapon: string | null };
   defender: { id: number; name: string; weapon: string | null };
+}
+
+/** Items left on the ground. */
+export interface Cache {
+  id: number;
+  lat: number;
+  lng: number;
+  items: string[];
+}
+
+/** The player's open trade. */
+export interface MyTrade {
+  id: number;
+  startedByMe: boolean;
+  partner: string;
+  mine: string[];
+  theirs: string[];
+  myOk: boolean;
+  theirOk: boolean;
+}
+
+export interface GmTrade {
+  id: number;
+  status: 'open' | 'done' | 'cancelled';
+  from: { name: string; items: string[]; ok: boolean };
+  to: { name: string; items: string[]; ok: boolean };
+  createdAt: string;
+  endedAt: string | null;
 }
