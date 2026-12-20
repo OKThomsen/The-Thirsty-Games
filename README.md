@@ -25,6 +25,7 @@ password is in `apps/server/src/cli/seed.ts`):
 
 ```sh
 docker compose exec app node apps/server/dist/cli/seed.js          # add
+docker compose exec app node apps/server/dist/cli/seed.js new-game Oskar   # fresh demo game, with real players too
 docker compose exec app node apps/server/dist/cli/seed.js remove   # take it out again
 ```
 
