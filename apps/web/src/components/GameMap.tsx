@@ -3,13 +3,22 @@ import { ODENSE } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Circle, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  TileLayer,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
 import type { Position } from '../types';
 import { timeAgo } from '../format';
 
 /** OpenStreetMap's own tiles: free, no API key. Darkened with CSS (.map .leaflet-tile-pane). */
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 export function BaseMap({
   children,
@@ -48,7 +57,12 @@ export function MapClick({ onClick }: { onClick: (point: LatLng) => void }) {
 }
 
 const icon = (className: string, html: string, size = 30) =>
-  L.divIcon({ className: `pin ${className}`, html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+  L.divIcon({
+    className: `pin ${className}`,
+    html,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
 
 export const icons = {
   bar: icon('pin-bar', '🍺'),
@@ -75,17 +89,34 @@ export function Zone({ zone }: { zone: ZoneCircle }) {
 export function Cornucopia({ position }: { position: LatLng }) {
   return (
     <Marker position={position} icon={icons.cornucopia}>
-      <Tooltip direction="top" offset={[0, -14]}>Cornucopia</Tooltip>
+      <Tooltip direction="top" offset={[0, -14]}>
+        Cornucopia
+      </Tooltip>
     </Marker>
   );
 }
 
-export function Bars({ hotspots }: { hotspots: { id?: number; name: string; lat: number; lng: number; radiusM: number; supplies?: number }[] }) {
+export function Bars({
+  hotspots,
+}: {
+  hotspots: {
+    id?: number;
+    name: string;
+    lat: number;
+    lng: number;
+    radiusM: number;
+    supplies?: number;
+  }[];
+}) {
   return (
     <>
       {hotspots.map((h, i) => (
         <span key={h.id ?? i}>
-          <Circle center={h} radius={h.radiusM} pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }} />
+          <Circle
+            center={h}
+            radius={h.radiusM}
+            pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }}
+          />
           <Marker position={h} icon={icons.bar}>
             <Tooltip direction="top" offset={[0, -12]}>
               {h.name}
@@ -106,11 +137,14 @@ export function TributeMarker({
   position,
   alive,
   me = false,
+  onMove,
 }: {
   name: string;
   position: Position;
   alive: boolean;
   me?: boolean;
+  /** Makes the marker draggable (test tool); called with where it was dropped. */
+  onMove?: (point: LatLng) => void;
 }) {
   const stale = Date.now() - new Date(position.seenAt).getTime() > STALE_MS;
   const state = !alive ? 'dead' : me ? 'me' : stale ? 'stale' : 'alive';
@@ -123,7 +157,22 @@ export function TributeMarker({
           pathOptions={{ color: '#6fb3ff', weight: 0, fillOpacity: 0.12 }}
         />
       )}
-      <Marker position={position} icon={icons.tribute(name, state)} zIndexOffset={1000}>
+      <Marker
+        position={position}
+        icon={icons.tribute(name, state)}
+        zIndexOffset={1000}
+        draggable={onMove !== undefined}
+        eventHandlers={
+          onMove
+            ? {
+                dragend: (e) => {
+                  const { lat, lng } = (e.target as L.Marker).getLatLng();
+                  onMove({ lat, lng });
+                },
+              }
+            : {}
+        }
+      >
         <Tooltip direction="top" offset={[0, -14]}>
           {name} · {timeAgo(position.seenAt)}
           {position.battery !== null && ` · 🔋${position.battery}%`}
@@ -133,7 +182,11 @@ export function TributeMarker({
   );
 }
 
-export function Hazards({ hazards }: { hazards: { id: number; name: string; area: ZoneCircle; damage: number; intervalMin: number }[] }) {
+export function Hazards({
+  hazards,
+}: {
+  hazards: { id: number; name: string; area: ZoneCircle; damage: number; intervalMin: number }[];
+}) {
   return (
     <>
       {hazards.map((h) => (

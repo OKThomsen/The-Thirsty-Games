@@ -4,9 +4,19 @@ import { useState } from 'react';
 import { Circle } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
-import { Bars, BaseMap, Cornucopia, FitZone, Hazards, MapClick, TributeMarker, Zone } from '../../components/GameMap';
+import {
+  Bars,
+  BaseMap,
+  Cornucopia,
+  FitZone,
+  Hazards,
+  MapClick,
+  TributeMarker,
+  Zone,
+} from '../../components/GameMap';
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
 import { News } from '../../components/News';
+import { useServerConfig } from '../../config';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
 import { HpBar } from '../../components/HpBar';
 import { errorText, itemName, timeAgo } from '../../format';
@@ -26,8 +36,15 @@ export function GamePage() {
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<UserAccount[]>('/users') });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['game', id] });
   const action = useMutation({
-    mutationFn: ({ path, method = 'POST', body }: { path: string; method?: string; body?: unknown }) =>
-      api(`/games/${id}${path}`, { method, body }),
+    mutationFn: ({
+      path,
+      method = 'POST',
+      body,
+    }: {
+      path: string;
+      method?: string;
+      body?: unknown;
+    }) => api(`/games/${id}${path}`, { method, body }),
     onSuccess: refresh,
   });
   const remove = useMutation({
@@ -39,16 +56,20 @@ export function GamePage() {
   const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
   const [confirmKill, setConfirmKill] = useState<number | null>(null);
   const [hazard, setHazard] = useState<HazardDraft | null>(null);
+  const config = useServerConfig();
+  const [moveTributes, setMoveTributes] = useState(false);
   const [shrinkDelay, setShrinkDelay] = useState(10);
   const [shrinkDuration, setShrinkDuration] = useState(10);
   const liveZone = useLiveZone(game.data?.zone, game.data?.zoneShrink);
 
   const state = game.data;
-  if (!state) return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
+  if (!state)
+    return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
 
   const inGame = new Set(state.tributes.map((t) => t.userId));
   const addable = users.data?.filter((u) => u.status === 'active' && !inGame.has(u.id)) ?? [];
-  const zoneValid = newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && circleWithin(newZone, state.zone);
+  const zoneValid =
+    newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && circleWithin(newZone, state.zone);
   const alive = state.tributes.filter((t) => t.alive).length;
   const unannounced = state.tributes.filter((t) => !t.alive && !t.deathAnnounced);
 
@@ -64,14 +85,20 @@ export function GamePage() {
         </p>
         <div className="row">
           {state.status === 'setup' && (
-            <button className="primary" disabled={state.tributes.length === 0} onClick={() => action.mutate({ path: '/start' })}>
+            <button
+              className="primary"
+              disabled={state.tributes.length === 0}
+              onClick={() => action.mutate({ path: '/start' })}
+            >
               ▶ Start the games
             </button>
           )}
           {state.status === 'running' &&
             (confirm === 'finish' ? (
               <>
-                <button className="danger" onClick={() => action.mutate({ path: '/finish' })}>End the game</button>
+                <button className="danger" onClick={() => action.mutate({ path: '/finish' })}>
+                  End the game
+                </button>
                 <button onClick={() => setConfirm(null)}>Cancel</button>
               </>
             ) : (
@@ -79,11 +106,15 @@ export function GamePage() {
             ))}
           {confirm === 'delete' ? (
             <>
-              <button className="danger" onClick={() => remove.mutate()}>Delete for good</button>
+              <button className="danger" onClick={() => remove.mutate()}>
+                Delete for good
+              </button>
               <button onClick={() => setConfirm(null)}>Cancel</button>
             </>
           ) : (
-            <button className="ghost" onClick={() => setConfirm('delete')}>Delete game</button>
+            <button className="ghost" onClick={() => setConfirm('delete')}>
+              Delete game
+            </button>
           )}
         </div>
         {action.isError && <p className="error">{errorOf(action.error)}</p>}
@@ -94,10 +125,13 @@ export function GamePage() {
             {unannounced.length > 0 ? (
               <>
                 <p className="small">
-                  Not announced yet: <strong>{unannounced.map((t) => t.name).join(', ')}</strong>. Players still
-                  count them as alive.
+                  Not announced yet: <strong>{unannounced.map((t) => t.name).join(', ')}</strong>.
+                  Players still count them as alive.
                 </p>
-                <button className="primary" onClick={() => action.mutate({ path: '/announce-fallen' })}>
+                <button
+                  className="primary"
+                  onClick={() => action.mutate({ path: '/announce-fallen' })}
+                >
                   📯 Announce the fallen ({unannounced.length})
                 </button>
               </>
@@ -106,7 +140,8 @@ export function GamePage() {
             )}
             {state.latestFallen && (
               <p className="muted small">
-                Last announcement {timeAgo(state.latestFallen.createdAt)}: {state.latestFallen.fallen.join(', ')}.
+                Last announcement {timeAgo(state.latestFallen.createdAt)}:{' '}
+                {state.latestFallen.fallen.join(', ')}.
               </p>
             )}
           </section>
@@ -135,10 +170,14 @@ export function GamePage() {
               <>
                 <ZoneCountdown phase={liveZone.phase} />
                 <p className="muted small">
-                  Target: {Math.round(state.zoneShrink.target.radiusM)} m radius (white dashed circle). Players can see it.
+                  Target: {Math.round(state.zoneShrink.target.radiusM)} m radius (white dashed
+                  circle). Players can see it.
                 </p>
                 {liveZone.phase.phase === 'announced' && (
-                  <button className="ghost" onClick={() => action.mutate({ path: '/zone', method: 'DELETE' })}>
+                  <button
+                    className="ghost"
+                    onClick={() => action.mutate({ path: '/zone', method: 'DELETE' })}
+                  >
                     Call it off
                   </button>
                 )}
@@ -147,14 +186,19 @@ export function GamePage() {
               <button
                 onClick={() => {
                   setHazard(null);
-                  setNewZone({ center: state.zone.center, radiusM: Math.round(state.zone.radiusM * 0.6) });
+                  setNewZone({
+                    center: state.zone.center,
+                    radiusM: Math.round(state.zone.radiusM * 0.6),
+                  });
                 }}
               >
                 ⭕ Plan a smaller zone
               </button>
             ) : (
               <>
-                <p className="muted small">Click the map to move the new centre. It must fit inside the current zone.</p>
+                <p className="muted small">
+                  Click the map to move the new centre. It must fit inside the current zone.
+                </p>
                 <label>
                   New radius: {newZone.radiusM} m
                   <input
@@ -169,11 +213,23 @@ export function GamePage() {
                 <div className="row">
                   <label>
                     Starts closing in (min)
-                    <input type="number" min={0} max={120} value={shrinkDelay} onChange={(e) => setShrinkDelay(Number(e.target.value))} />
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={shrinkDelay}
+                      onChange={(e) => setShrinkDelay(Number(e.target.value))}
+                    />
                   </label>
                   <label>
                     Closes over (min)
-                    <input type="number" min={0} max={120} value={shrinkDuration} onChange={(e) => setShrinkDuration(Number(e.target.value))} />
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={shrinkDuration}
+                      onChange={(e) => setShrinkDuration(Number(e.target.value))}
+                    />
                   </label>
                 </div>
                 <div className="row">
@@ -182,7 +238,14 @@ export function GamePage() {
                     disabled={!zoneValid}
                     onClick={() =>
                       action.mutate(
-                        { path: '/zone', body: { target: newZone, delayMin: shrinkDelay, durationMin: shrinkDuration } },
+                        {
+                          path: '/zone',
+                          body: {
+                            target: newZone,
+                            delayMin: shrinkDelay,
+                            durationMin: shrinkDuration,
+                          },
+                        },
                         { onSuccess: () => setNewZone(null) },
                       )
                     }
@@ -193,8 +256,8 @@ export function GamePage() {
                 </div>
                 {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
                 <p className="muted small">
-                  Players see the new zone right away. After {shrinkDelay} min it closes in over {shrinkDuration} min. Anyone
-                  outside the closing edge loses 1 HP every 5 min.
+                  Players see the new zone right away. After {shrinkDelay} min it closes in over{' '}
+                  {shrinkDuration} min. Anyone outside the closing edge loses 1 HP every 5 min.
                 </p>
               </>
             )}
@@ -207,13 +270,18 @@ export function GamePage() {
             <select value={addUser} onChange={(e) => setAddUser(e.target.value)}>
               <option value="">Add an approved player…</option>
               {addable.map((u) => (
-                <option key={u.id} value={u.id}>{u.displayName}</option>
+                <option key={u.id} value={u.id}>
+                  {u.displayName}
+                </option>
               ))}
             </select>
             <button
               disabled={!addUser}
               onClick={() =>
-                action.mutate({ path: '/tributes', body: { userId: Number(addUser) } }, { onSuccess: () => setAddUser('') })
+                action.mutate(
+                  { path: '/tributes', body: { userId: Number(addUser) } },
+                  { onSuccess: () => setAddUser('') },
+                )
               }
             >
               Add
@@ -234,7 +302,10 @@ export function GamePage() {
                 </span>
                 <span className="row">
                   {state.status === 'setup' && (
-                    <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}`, method: 'DELETE' })}>
+                    <button
+                      className="ghost small"
+                      onClick={() => action.mutate({ path: `/tributes/${t.id}`, method: 'DELETE' })}
+                    >
                       Remove
                     </button>
                   )}
@@ -245,18 +316,28 @@ export function GamePage() {
                           <button
                             className="danger small"
                             onClick={() =>
-                              action.mutate({ path: `/tributes/${t.id}/eliminate` }, { onSuccess: () => setConfirmKill(null) })
+                              action.mutate(
+                                { path: `/tributes/${t.id}/eliminate` },
+                                { onSuccess: () => setConfirmKill(null) },
+                              )
                             }
                           >
                             Eliminate
                           </button>
-                          <button className="small" onClick={() => setConfirmKill(null)}>Cancel</button>
+                          <button className="small" onClick={() => setConfirmKill(null)}>
+                            Cancel
+                          </button>
                         </>
                       ) : (
-                        <button className="ghost small" onClick={() => setConfirmKill(t.id)}>☠ Eliminate…</button>
+                        <button className="ghost small" onClick={() => setConfirmKill(t.id)}>
+                          ☠ Eliminate…
+                        </button>
                       )
                     ) : (
-                      <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}/revive` })}>
+                      <button
+                        className="ghost small"
+                        onClick={() => action.mutate({ path: `/tributes/${t.id}/revive` })}
+                      >
                         Revive
                       </button>
                     ))}
@@ -275,13 +356,31 @@ export function GamePage() {
           ))}
           {state.tributes.length === 0 && <li className="muted">No tributes yet.</li>}
         </ul>
+        {config?.testTools && (
+          <label className="test-bar row">
+            <input
+              type="checkbox"
+              checked={moveTributes}
+              onChange={(e) => setMoveTributes(e.target.checked)}
+            />
+            🧪 Move tributes (drag their markers on the map)
+          </label>
+        )}
         <h3>News</h3>
-        <News news={state.news} limit={25} names={new Map(state.tributes.map((t) => [t.id, t.name]))} />
+        <News
+          news={state.news}
+          limit={25}
+          names={new Map(state.tributes.map((t) => [t.id, t.name]))}
+        />
       </aside>
       <BaseMap className="map editor-map">
         <FitZone zone={state.zone} />
         {newZone && <MapClick onClick={(center) => setNewZone({ ...newZone, center })} />}
-        {hazard && <MapClick onClick={(center) => setHazard({ ...hazard, area: { ...hazard.area, center } })} />}
+        {hazard && (
+          <MapClick
+            onClick={(center) => setHazard({ ...hazard, area: { ...hazard.area, center } })}
+          />
+        )}
         <Hazards hazards={state.hazards} />
         {hazard && (
           <Circle
@@ -301,9 +400,34 @@ export function GamePage() {
         )}
         <Cornucopia position={state.cornucopia} />
         <Bars hotspots={state.hotspots} />
-        {state.tributes.map(
-          (t) => t.position && <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />,
-        )}
+        {state.tributes.map((t) => {
+          // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.
+          const position =
+            t.position ??
+            (moveTributes
+              ? {
+                  ...state.cornucopia,
+                  accuracyM: null,
+                  battery: null,
+                  source: 'browser' as const,
+                  seenAt: new Date(0).toISOString(),
+                }
+              : null);
+          if (!position) return null;
+          return (
+            <TributeMarker
+              key={t.id}
+              name={t.name}
+              position={position}
+              alive={t.alive}
+              onMove={
+                moveTributes
+                  ? (point) => action.mutate({ path: `/tributes/${t.id}/position`, body: point })
+                  : undefined
+              }
+            />
+          );
+        })}
       </BaseMap>
     </main>
   );

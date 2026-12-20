@@ -24,6 +24,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-thirsty}:${POSTGRES_PASSWORD:-thirsty}@db:5432/${POSTGRES_DB:-thirsty}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Test tools (fake player location, drag tributes). Off in docker-compose.prod.yml.
+      TEST_TOOLS: ${TEST_TOOLS:-true}
     ports:
       - '${APP_PORT:-8100}:3000'
     depends_on:

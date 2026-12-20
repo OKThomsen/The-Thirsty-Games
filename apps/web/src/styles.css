@@ -228,3 +228,8 @@ details.tool label { margin: 0.5rem 0; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(200, 55, 45, 0.25); } }
 .live-countdown { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 1000; font-size: 1.5rem; padding: 0.6rem 1.4rem; }
 .live-map-wrap { position: relative; }
+
+/* Test tools */
+.test-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.45rem 0.8rem; border-radius: 10px; border: 1px dashed #4fc3a1; background: #0f2620; color: #b9f0df; font-size: 0.9rem; }
+.test-bar.on { background: #13392e; }
+label.test-bar { justify-content: flex-start; margin: 0.8rem 0; cursor: pointer; }

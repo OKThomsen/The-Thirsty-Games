@@ -20,6 +20,8 @@ export interface AppOptions {
   secureCookies?: boolean;
   /** The reverse proxy's addresses, in Fastify's `trustProxy` form (e.g. "uniquelocal"). */
   trustProxy?: string;
+  /** Test tools (see config.ts). */
+  testTools?: boolean;
   logger?: boolean;
   hub?: LiveHub;
 }
@@ -29,6 +31,7 @@ export async function buildApp({
   webDist,
   secureCookies = false,
   trustProxy,
+  testTools = false,
   logger = true,
   hub = new LiveHub(),
 }: AppOptions) {
@@ -36,10 +39,12 @@ export async function buildApp({
   await app.register(fastifyWebsocket);
   await app.register(sessionPlugin, { db });
   app.get('/api/health', async () => ({ ok: true }));
+  /** What the frontend needs to know about this server. */
+  app.get('/api/config', async () => ({ testTools }));
   await app.register(authRoutes, { prefix: '/api', db, hub, secureCookies });
   await app.register(userRoutes, { prefix: '/api', db, hub });
   await app.register(arenaRoutes, { prefix: '/api', db });
-  await app.register(gameRoutes, { prefix: '/api', db, hub });
+  await app.register(gameRoutes, { prefix: '/api', db, hub, testTools });
   await app.register(playerRoutes, { prefix: '/api', db, hub });
   await app.register(wsRoutes, { prefix: '/api', hub });
 

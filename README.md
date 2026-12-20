@@ -50,3 +50,13 @@ npm run dev:web               # Vite on :5173, proxies /api
 Browsers only share GPS on HTTPS (or `localhost`), so phones on your Wi-Fi opening
 `http://<your-pc>:8100` won't get a location. Testing with friends' phones needs the hosted
 HTTPS version (`docker-compose.prod.yml`, behind the shared Caddy).
+
+## Test tools (local only)
+
+With `TEST_TOOLS=true` (the default in `docker-compose.yml`, forced off in
+`docker-compose.prod.yml`):
+
+- Players get a **🧪 Test location** switch: their real GPS is ignored and clicking the map puts
+  them there (re-sent every 30 s so it stays fresh).
+- On a game page the gamemaster can tick **🧪 Move tributes** and drag any tribute's marker;
+  tributes without a position wait at the cornucopia.

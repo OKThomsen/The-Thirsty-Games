@@ -20,7 +20,7 @@ import { arenas, gameEvents, gameHazards, gameHotspots, games, tributes, users }
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
 import type { LiveHub } from '../live.js';
-import { circleSchema, idParams } from './schemas.js';
+import { circleSchema, idParams, latLngSchema } from './schemas.js';
 
 const tributeParams = {
   type: 'object',
@@ -29,7 +29,10 @@ const tributeParams = {
 } as const;
 
 /** Running games, for the gamemaster: create from an arena, add tributes, start, shrink, finish. */
-export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (app, { db, hub }) => {
+export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTools?: boolean }> = async (
+  app,
+  { db, hub, testTools = false },
+) => {
   app.addHook('preHandler', requireGamemaster);
 
   app.get('/games', async () =>
@@ -326,6 +329,39 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     hub.gameChanged(game.id);
     return reply.code(204).send();
   });
+
+  /**
+   * Test tool: moves a tribute, as if their phone had sent this position. Only when the server runs
+   * with TEST_TOOLS=true.
+   */
+  app.post<{ Params: { id: number; tributeId: number }; Body: { lat: number; lng: number } }>(
+    '/games/:id/tributes/:tributeId/position',
+    { schema: { params: tributeParams, body: latLngSchema } },
+    async (request, reply) => {
+      if (!testTools) return reply.code(404).send({ error: 'not_found' });
+      const { lat, lng } = request.body;
+      const seenAt = new Date();
+      const [t] = await db
+        .update(tributes)
+        .set({ lastLat: lat, lastLng: lng, lastAccuracyM: 5, lastSource: 'browser', lastSeenAt: seenAt })
+        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
+        .returning();
+      if (!t) return reply.code(404).send({ error: 'not_found' });
+      hub.position({
+        type: 'position',
+        gameId: t.gameId,
+        tributeId: t.id,
+        userId: t.userId,
+        lat,
+        lng,
+        accuracyM: 5,
+        battery: t.lastBattery,
+        source: 'browser',
+        seenAt: seenAt.toISOString(),
+      });
+      return reply.code(204).send();
+    },
+  );
 
   /** Restocks bars: adds supplies and starts a new wave, so every tribute may search them again. */
   app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; supplies: number } }>(

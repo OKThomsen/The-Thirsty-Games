@@ -14,4 +14,9 @@ export const config = {
   secureCookies: process.env.COOKIE_SECURE === 'true',
   /** The reverse proxy's addresses. Unset when nothing is in front. */
   trustProxy: process.env.TRUST_PROXY || undefined,
+  /**
+   * Test tools: players set their position by clicking the map, gamemasters drag tributes. For
+   * trying the game at home; off when hosted.
+   */
+  testTools: process.env.TEST_TOOLS === 'true',
 };
