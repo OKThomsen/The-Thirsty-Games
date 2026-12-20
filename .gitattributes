@@ -1,6 +1,6 @@
-# Normalize line endings: LF in the repo and in containers
+# LF in the repo and in containers: shell scripts must run on Linux
 * text=auto eol=lf
-*.pdf binary
 *.png binary
 *.jpg binary
 *.ico binary
+*.woff2 binary

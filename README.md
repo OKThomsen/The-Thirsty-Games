@@ -49,7 +49,7 @@ npm run dev:web               # Vite on :5173, proxies /api
 
 Browsers only share GPS on HTTPS (or `localhost`), so phones on your Wi-Fi opening
 `http://<your-pc>:8100` won't get a location. Testing with friends' phones needs the hosted
-HTTPS version (`docker-compose.prod.yml`, behind the shared Caddy).
+HTTPS version at https://pubcrawl.kjaer-thomsen.dk (see Production).
 
 ## Test tools (local only)
 
@@ -60,3 +60,61 @@ With `TEST_TOOLS=true` (the default in `docker-compose.yml`, forced off in
   them there (re-sent every 30 s so it stays fresh).
 - On a game page the gamemaster can tick **🧪 Move tributes** and drag any tribute's marker;
   tributes without a position wait at the cornucopia.
+
+## Production (pubcrawl.kjaer-thomsen.dk)
+
+**Branches:** `main` is where work happens; `production` is what the server runs. Merge `main`
+into `production` to deploy.
+
+The game runs on the same server as the portfolio site and the pool tournament platform, from a
+clone of this repo in `~/Projects/The-Thirsty-Games`. HTTPS comes from the server's **shared
+Caddy** (`~/Projects/caddy`, documented in the portfolio repo's DOCUMENTATION.md, "Production"):
+the only container with published ports, it gets the Let's Encrypt certificate by itself and
+proxies each domain to an app on the external Docker network `web`.
+
+`docker-compose.prod.yml` goes on top of `docker-compose.yml` and adds:
+
+- The app on `web` under the alias **`thirsty-app`** (every project's service is called `app`).
+  It also stays on this project's own network with Postgres and the backups. No ports published.
+- `COOKIE_SECURE=true`, `TRUST_PROXY=uniquelocal` (Caddy reaches the app over a private
+  network), and `TEST_TOOLS=false`.
+- A **backup** container: `pg_dump` at start and every night at 04:00 Danish time into
+  `backups/` (git-ignored): `daily/` kept 14 days, `monthly/` keeps the last dump of each month for
+  12 months (`BACKUP_HOUR`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MONTHS`, `BACKUP_DIR` in `.env`).
+  `scripts/restore.sh backups/daily/<file>.dump` puts one back (it asks first).
+
+**First setup** on the server:
+
+1. DNS: an A record for `pubcrawl.kjaer-thomsen.dk` pointing at the server's public IP (the same
+   one as `turneringsportal` and `oskar`).
+2. Clone and start the app (the `web` network already exists for the other sites):
+
+   ```sh
+   cd ~/Projects
+   git clone -b production https://github.com/OKThomsen/The-Thirsty-Games.git
+   cd The-Thirsty-Games
+   cat > .env <<ENV
+   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+   POSTGRES_PASSWORD=$(openssl rand -hex 24)
+   ENV
+   docker compose up -d --build
+   docker compose exec app node apps/server/dist/cli/gm.js create <username>
+   ```
+
+3. Add the site to `~/Projects/caddy/Caddyfile`:
+
+   ```
+   pubcrawl.kjaer-thomsen.dk {
+   	reverse_proxy thirsty-app:3000
+   }
+   ```
+
+   then reload Caddy (the other sites stay up):
+   `cd ~/Projects/caddy && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`,
+   and watch `docker compose logs -f caddy` until the certificate is issued.
+
+Caddy passes WebSockets (`/api/ws`) through by itself. Don't run `seed.ts` in production: it
+creates dummy players.
+
+**Updating:** `git pull && docker compose up -d --build`. The server migrates the database on
+start. Logs: `docker compose logs -f app` (or `backup`).
