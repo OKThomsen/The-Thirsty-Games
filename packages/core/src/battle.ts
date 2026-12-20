@@ -1,8 +1,10 @@
 import { DEFAULT_WEAPON, itemByKey, type HitRule, type Weapon } from './items.js';
+import { inSlot } from './loot.js';
 
 /**
- * Battles with physical dice. Each round both tributes pick a weapon; the faster weapon strikes
- * first (the attacker on a tie). A strike is one roll of two dice, which the striker taps in; the
+ * Battles with physical dice, run from one phone or both. Each fighter holds a weapon (kept from
+ * round to round, changed whenever); each round the faster weapon strikes first (the attacker on a
+ * tie). A strike is one roll of two dice, which the striker taps in; the
  * weapon's hit rule decides, and a hit deals the weapon's damage. Instead of striking, a tribute
  * may try to flee: it needs a total of FLEE_TARGET, and a failed attempt costs the strike.
  */
@@ -37,6 +39,16 @@ export function weaponFor(key: string | null, carried: readonly string[]): Weapo
     key && (key === DEFAULT_WEAPON || carried.includes(key)) ? itemByKey(key) : undefined;
   return (item?.kind === 'weapon' ? item : itemByKey(DEFAULT_WEAPON)) as Weapon;
 }
+
+/** The weapons a fighter can choose from: fists and what's in their hands. */
+export const weaponChoices = (carried: readonly string[]): string[] => [
+  DEFAULT_WEAPON,
+  ...new Set(inSlot(carried, 'hands')),
+];
+
+/** What a fighter starts a battle holding: their first carried weapon, else fists. */
+export const startingWeapon = (carried: readonly string[]): string =>
+  inSlot(carried, 'hands')[0] ?? DEFAULT_WEAPON;
 
 /** Who strikes first this round. */
 export const firstStriker = (attacker: Weapon, defender: Weapon): Side =>

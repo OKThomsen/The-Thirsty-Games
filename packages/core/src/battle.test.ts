@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { describeHit, firstStriker, fleeSucceeds, isHit, validDice, weaponFor } from './battle.js';
+import {
+  describeHit,
+  firstStriker,
+  fleeSucceeds,
+  isHit,
+  startingWeapon,
+  validDice,
+  weaponChoices,
+  weaponFor,
+} from './battle.js';
 import { itemByKey, type Weapon } from './items.js';
 
 const weapon = (key: string) => itemByKey(key) as Weapon;
@@ -20,6 +29,12 @@ describe('battle rules', () => {
     expect(validDice([0, 6])).toBe(false);
     expect(validDice([7, 1])).toBe(false);
     expect(validDice([3])).toBe(false);
+  });
+
+  it('starts with the first carried weapon and offers fists too', () => {
+    expect(startingWeapon(['bread', 'sword', 'knife'])).toBe('sword');
+    expect(startingWeapon(['bread'])).toBe('fists');
+    expect(weaponChoices(['knife', 'bread', 'knife'])).toEqual(['fists', 'knife']);
   });
 
   it('lets the faster weapon strike first, the attacker on a tie', () => {

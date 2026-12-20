@@ -4,6 +4,8 @@ import {
   fleeSucceeds,
   isHit,
   other,
+  startingWeapon,
+  weaponChoices,
   weaponFor,
   type Dice,
   type Side,
@@ -28,7 +30,8 @@ type Tribute = typeof tributes.$inferSelect;
 export type BattleAction =
   | { kind: 'accept' }
   | { kind: 'cancel' }
-  | { kind: 'weapon'; weapon: string }
+  /** Either phone may set either fighter's weapon: one phone can run the whole fight. */
+  | { kind: 'weapon'; side: Side; weapon: string }
   /** `step`: the log length the roll was meant for, so a roll tapped in on both phones counts once. */
   | { kind: 'strike'; dice: Dice; step: number }
   | { kind: 'flee'; dice: Dice; step: number }
@@ -130,14 +133,38 @@ export async function act(
     if (!found) return 'no_battle';
     await lockGame(tx, found.gameId);
     await settleBattles(tx, found.gameId);
-    const [b] = await tx.select().from(gameBattles).where(eq(gameBattles.id, battleId));
-    if (!b || b.status === 'ended') return 'no_battle';
+    const [row] = await tx.select().from(gameBattles).where(eq(gameBattles.id, battleId));
+    if (!row || row.status === 'ended') return 'no_battle';
     const fighters = await tx
       .select()
       .from(tributes)
-      .where(inArray(tributes.id, [b.attackerId, b.defenderId]));
+      .where(inArray(tributes.id, [row.attackerId, row.defenderId]));
     const fighter = (side: Side) =>
-      fighters.find((t) => t.id === (side === 'attacker' ? b.attackerId : b.defenderId))!;
+      fighters.find((t) => t.id === (side === 'attacker' ? row.attackerId : row.defenderId))!;
+    /** Who strikes first in a round with these weapons, skipping a side that spent it fleeing. */
+    const roundStart = (attackerWeapon: string, defenderWeapon: string, forfeit: Side | null) => {
+      const first = firstStriker(
+        weaponFor(attackerWeapon, fighter('attacker').items),
+        weaponFor(defenderWeapon, fighter('defender').items),
+      );
+      return first === forfeit ? { turn: other(first), strikes: 1 } : { turn: first, strikes: 0 };
+    };
+    /** Both fighters' weapons as they begin fighting: what they carry first. */
+    const armed = () => ({
+      attackerWeapon: startingWeapon(fighter('attacker').items),
+      defenderWeapon: startingWeapon(fighter('defender').items),
+    });
+    // A battle from before weapons were kept between rounds: arm both and pick the first striker.
+    const b =
+      row.status === 'active' && row.turn === null
+        ? (() => {
+            const w = {
+              attackerWeapon: row.attackerWeapon ?? armed().attackerWeapon,
+              defenderWeapon: row.defenderWeapon ?? armed().defenderWeapon,
+            };
+            return { ...row, ...w, ...roundStart(w.attackerWeapon, w.defenderWeapon, row.forfeit) };
+          })()
+        : row;
     const now = new Date();
     const log = [...b.log];
     const entry = (e: Omit<BattleLogEntry, 'at' | 'round'>) =>
@@ -154,14 +181,12 @@ export async function act(
       const strikes = b.strikes + 1;
       const next = other(by);
       if (strikes >= 2 || next === b.forfeit) {
+        // A new round with the same weapons: the faster strikes first.
         change = {
           ...change,
           round: b.round + 1,
-          strikes: 0,
-          turn: null,
           forfeit: null,
-          attackerWeapon: null,
-          defenderWeapon: null,
+          ...roundStart(b.attackerWeapon!, b.defenderWeapon!, null),
         };
       } else {
         change = { ...change, strikes, turn: next };
@@ -177,41 +202,51 @@ export async function act(
         if (actor !== 'attacker' || b.status !== 'pending') return 'wrong_phase';
         end('cancelled', null);
         break;
-      case 'accept':
+      case 'accept': {
         if (actor !== 'defender' || b.status !== 'pending') return 'wrong_phase';
-        change = { status: 'active' };
+        const w = armed();
+        change = {
+          status: 'active',
+          ...w,
+          ...roundStart(w.attackerWeapon, w.defenderWeapon, null),
+        };
         break;
+      }
       case 'weapon': {
         if (actor === 'gamemaster') return 'not_your_turn';
-        if (b.status !== 'active' || b.turn !== null) return 'wrong_phase';
-        const weapon = weaponFor(action.weapon, fighter(actor).items);
-        if (weapon.key !== action.weapon) return 'not_carried';
-        const attackerWeapon = actor === 'attacker' ? weapon.key : b.attackerWeapon;
-        const defenderWeapon = actor === 'defender' ? weapon.key : b.defenderWeapon;
+        if (b.status !== 'active') return 'wrong_phase';
+        if (!weaponChoices(fighter(action.side).items).includes(action.weapon)) {
+          return 'not_carried';
+        }
+        const attackerWeapon = action.side === 'attacker' ? action.weapon : b.attackerWeapon!;
+        const defenderWeapon = action.side === 'defender' ? action.weapon : b.defenderWeapon!;
         change = { attackerWeapon, defenderWeapon };
-        if (attackerWeapon && defenderWeapon) {
-          // Both ready: the faster weapon strikes first, unless that side spent its strike fleeing.
-          const first = firstStriker(
-            weaponFor(attackerWeapon, fighter('attacker').items),
-            weaponFor(defenderWeapon, fighter('defender').items),
-          );
-          change =
-            first === b.forfeit
-              ? { ...change, turn: other(first), strikes: 1 }
-              : { ...change, turn: first, strikes: 0 };
+        // Before the round's first strike, the weapons decide who goes first.
+        if (b.log.every((e) => e.round !== b.round)) {
+          change = { ...change, ...roundStart(attackerWeapon, defenderWeapon, b.forfeit) };
         }
         break;
       }
       case 'flee': {
         if (actor === 'gamemaster') return 'not_your_turn';
-        const pending = b.status === 'pending' && actor === 'defender';
-        if (!pending && b.turn !== actor) return 'not_your_turn';
+        const pending = b.status === 'pending';
+        // The challenged answer on their own phone; in the fight, either phone taps in the roll.
+        if (pending && actor !== 'defender') return 'not_your_turn';
+        if (!pending && b.turn === null) return 'wrong_phase';
+        const fleer: Side = pending ? 'defender' : b.turn!;
         const away = fleeSucceeds(action.dice);
-        entry({ side: actor, kind: away ? 'fled' : 'flee', dice: action.dice });
-        if (away) end('fled', other(actor));
-        // A failed escape from the challenge still starts the fight, without the defender's first strike.
-        else if (pending) change = { status: 'active', forfeit: 'defender' };
-        else advance(actor);
+        entry({ side: fleer, kind: away ? 'fled' : 'flee', dice: action.dice });
+        if (away) end('fled', other(fleer));
+        else if (pending) {
+          // A failed escape from the challenge still starts the fight, without the defender's first strike.
+          const w = armed();
+          change = {
+            status: 'active',
+            forfeit: 'defender',
+            ...w,
+            ...roundStart(w.attackerWeapon, w.defenderWeapon, 'defender'),
+          };
+        } else advance(fleer);
         break;
       }
       case 'strike': {
@@ -262,9 +297,19 @@ export async function act(
       }
     }
 
+    // An old battle picked up by a strike or flee: save the weapons and turn it was given.
+    const upgraded =
+      b !== row
+        ? {
+            attackerWeapon: b.attackerWeapon,
+            defenderWeapon: b.defenderWeapon,
+            turn: b.turn,
+            strikes: b.strikes,
+          }
+        : {};
     const [updated] = await tx
       .update(gameBattles)
-      .set({ ...change, log })
+      .set({ ...upgraded, ...change, log })
       .where(eq(gameBattles.id, b.id))
       .returning();
     if (updated!.status === 'ended') await battleNews(tx, updated!, fighters);
@@ -353,7 +398,7 @@ const RECENT_MS = 10 * 60 * 1000;
 
 /**
  * A player's view of their battle: open, or finished in the last few minutes so they see how it
- * went. The opponent's weapon stays hidden until both have picked.
+ * went. Both fighters' weapons are open: they sit at the same table, often with one phone.
  */
 export async function myBattle(db: Database, gameId: number, me: Tribute) {
   await settleBattles(db, gameId);
@@ -374,26 +419,31 @@ export async function myBattle(db: Database, gameId: number, me: Tribute) {
     .limit(1);
   if (!b) return null;
   const mySide: Side = b.attackerId === me.id ? 'attacker' : 'defender';
-  const theirSide = other(mySide);
-  const [opponent] = await db
+  const rows = await db
     .select({ tribute: tributes, name: users.displayName })
     .from(tributes)
     .innerJoin(users, eq(users.id, tributes.userId))
-    .where(eq(tributes.id, mySide === 'attacker' ? b.defenderId : b.attackerId));
-  const weaponOf = (side: Side) => (side === 'attacker' ? b.attackerWeapon : b.defenderWeapon);
-  const picking = b.turn === null;
+    .where(inArray(tributes.id, [b.attackerId, b.defenderId]));
+  const fighterOut = (side: Side) => {
+    const found = rows.find(
+      (r) => r.tribute.id === (side === 'attacker' ? b.attackerId : b.defenderId),
+    );
+    const items = found?.tribute.items ?? [];
+    const key = side === 'attacker' ? b.attackerWeapon : b.defenderWeapon;
+    return {
+      name: found?.name ?? '?',
+      hp: found?.tribute.hp ?? 0,
+      maxHp: found?.tribute.maxHp ?? 0,
+      // What they hold (fists if it's gone from their hands), and what they could switch to.
+      weapon: weaponFor(key ?? startingWeapon(items), items).key,
+      weapons: weaponChoices(items),
+    };
+  };
   return {
     ...battleOut(b),
     side: mySide,
-    opponent: {
-      name: opponent?.name ?? '?',
-      hp: opponent?.tribute.hp ?? 0,
-      maxHp: opponent?.tribute.maxHp ?? 0,
-      // Hidden while picking: only whether they're ready.
-      weapon: picking ? null : weaponOf(theirSide),
-      ready: weaponOf(theirSide) !== null,
-    },
-    myWeapon: weaponOf(mySide),
+    attacker: fighterOut('attacker'),
+    defender: fighterOut('defender'),
     // Only the winner sees what the fallen left, until they move on.
     spoils: b.winner === mySide ? b.spoils : null,
     lootUntil:

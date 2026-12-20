@@ -201,13 +201,25 @@ interface BattleBase {
 }
 
 /** A player's own battle. */
+/** One side of a player's battle: both are open, the fight is run at one table. */
+export interface BattleFighter {
+  name: string;
+  hp: number;
+  maxHp: number;
+  /** The weapon they hold, kept from round to round. */
+  weapon: string;
+  /** What they can switch to: fists and what's in their hands. */
+  weapons: string[];
+}
+
+/** A player's own battle. */
 export interface MyBattle extends BattleBase {
   side: Side;
-  myWeapon: string | null;
+  attacker: BattleFighter;
+  defender: BattleFighter;
   /** What the fallen left, for the winner to loot (null otherwise or once done). */
   spoils: string[] | null;
   lootUntil: string | null;
-  opponent: { name: string; hp: number; maxHp: number; weapon: string | null; ready: boolean };
 }
 
 /** A battle as the gamemaster and /live see it. */

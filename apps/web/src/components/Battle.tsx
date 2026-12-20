@@ -1,14 +1,7 @@
-import {
-  describeHit,
-  DEFAULT_WEAPON,
-  FLEE_TARGET,
-  inSlot,
-  itemByKey,
-  type Weapon,
-} from '@thirsty/core';
+import { describeHit, DEFAULT_WEAPON, FLEE_TARGET, itemByKey, type Weapon } from '@thirsty/core';
 import { useState } from 'react';
 import { itemIcon, itemName } from '../format';
-import type { BattleLogEntry, MyBattle, Side } from '../types';
+import type { BattleFighter, BattleLogEntry, MyBattle, Side } from '../types';
 import { LootPile } from './BarLoot';
 import { HpBar } from './HpBar';
 
@@ -19,51 +12,46 @@ const FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const weapon = (key: string | null) =>
   (itemByKey(key ?? DEFAULT_WEAPON) ?? itemByKey(DEFAULT_WEAPON)) as Weapon;
 
-/** Two rows of die faces: tap what each die shows. */
-export function DiceInput({
-  label,
-  busy,
-  onSubmit,
+/**
+ * The six die faces and a clear button. Tap what the two dice show; tapping the same face twice
+ * means both dice show it. A third tap starts a new roll.
+ */
+export function DicePad({
+  dice,
+  onChange,
 }: {
-  label: string;
-  busy: boolean;
-  onSubmit: (dice: [number, number]) => void;
+  dice: number[];
+  onChange: (dice: number[]) => void;
 }) {
-  const [dice, setDice] = useState<[number | null, number | null]>([null, null]);
-  const [a, b] = dice;
   return (
-    <div className="dice-input">
-      {[0, 1].map((row) => (
-        <div key={row} className="dice-row">
-          {FACES.map((face, i) => (
-            <button
-              key={i}
-              className={`die ${dice[row] === i + 1 ? 'selected' : ''}`}
-              aria-label={`Die ${row + 1}: ${i + 1}`}
-              onClick={() => setDice(row === 0 ? [i + 1, b] : [a, i + 1])}
-            >
-              {face}
-            </button>
-          ))}
-        </div>
-      ))}
-      <button
-        className="primary"
-        disabled={busy || a === null || b === null}
-        onClick={() => {
-          if (a !== null && b !== null) onSubmit([a, b]);
-          setDice([null, null]);
-        }}
-      >
-        {a !== null && b !== null ? `${label} (${a} + ${b} = ${a + b})` : label}
+    <div className="dice-pad">
+      {FACES.map((face, i) => {
+        const n = dice.filter((d) => d === i + 1).length;
+        return (
+          <button
+            key={i}
+            className={`die ${n > 0 ? 'selected' : ''}`}
+            aria-label={`${i + 1}${n > 0 ? ` (${n} picked)` : ''}`}
+            onClick={() => onChange(dice.length >= 2 ? [i + 1] : [...dice, i + 1])}
+          >
+            {face}
+            {n === 2 && <span className="die-count">×2</span>}
+          </button>
+        );
+      })}
+      <button className="die-clear" disabled={dice.length === 0} onClick={() => onChange([])}>
+        Clear
       </button>
     </div>
   );
 }
 
+const rollText = (dice: number[]) =>
+  dice.length === 2 ? `${dice[0]} + ${dice[1]} = ${dice[0]! + dice[1]!}` : 'tap two dice';
+
 export type BattleInput =
   | { action: 'accept' | 'cancel' }
-  | { action: 'weapon'; weapon: string }
+  | { action: 'weapon'; side: Side; weapon: string }
   | { action: 'strike' | 'flee'; dice: [number, number]; step: number };
 
 /** What happened, newest first, in plain words. */
@@ -96,8 +84,82 @@ function BattleLog({ log, name }: { log: BattleLogEntry[]; name: (side: Side) =>
 }
 
 /**
- * The player's battle, full screen: the challenge, picking weapons, tapping in rolls, fleeing,
- * and how it ended.
+ * One fighter's half of the table: their weapons (the held one lit, with what it needs to hit),
+ * their name and HP. The side whose turn it is lights up and holds the strike and flee buttons.
+ */
+function FighterSide({
+  fighter,
+  role,
+  isMe,
+  turn,
+  forfeit,
+  dice,
+  busy,
+  onWeapon,
+  onRoll,
+}: {
+  fighter: BattleFighter;
+  role: string;
+  isMe: boolean;
+  turn: boolean;
+  forfeit: boolean;
+  dice: number[];
+  busy: boolean;
+  onWeapon: (key: string) => void;
+  onRoll: (action: 'strike' | 'flee') => void;
+}) {
+  const held = weapon(fighter.weapon);
+  const ready = dice.length === 2;
+  return (
+    <section className={`duel-side ${turn ? 'turn' : 'waiting'}`}>
+      <div className="duel-weapons">
+        {fighter.weapons.map((key) => {
+          const w = weapon(key);
+          return (
+            <button
+              key={key}
+              className={`duel-weapon ${key === fighter.weapon ? 'selected' : ''}`}
+              disabled={busy}
+              onClick={() => key !== fighter.weapon && onWeapon(key)}
+            >
+              <span className="duel-weapon-icon">{w.icon}</span>
+              <span>{w.name}</span>
+              <span className="tile-stats">
+                ⚡{w.speed} · 💥{w.damage}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="duel-hit">
+        Hits on <strong>{describeHit(held.hit)}</strong>
+      </p>
+      <div className="duel-name">
+        <strong>{fighter.name}</strong>
+        <span className="muted small">
+          {role}
+          {isMe && ' · you'}
+        </span>
+      </div>
+      <HpBar hp={fighter.hp} maxHp={fighter.maxHp} />
+      {turn && (
+        <div className="duel-actions">
+          <button className="primary" disabled={busy || !ready} onClick={() => onRoll('strike')}>
+            ⚔ Strike: {rollText(dice)}
+          </button>
+          <button className="small" disabled={busy || !ready} onClick={() => onRoll('flee')}>
+            🏃 Flee instead ({FLEE_TARGET}+)
+          </button>
+        </div>
+      )}
+      {forfeit && !turn && <p className="muted small">Lost this round’s strike trying to flee.</p>}
+    </section>
+  );
+}
+
+/**
+ * The player's battle, full screen: the challenge, the fight at the table (one phone is enough:
+ * it can set both fighters' weapons and tap in both rolls), and how it ended.
  */
 export function BattleScreen({
   battle,
@@ -121,14 +183,18 @@ export function BattleScreen({
   lootError: string | null;
   lootBusy: boolean;
 }) {
-  const [fleeing, setFleeing] = useState(false);
-  const { side, opponent } = battle;
-  const them = opponent.name;
-  const name = (s: Side) => (s === side ? 'You' : them);
   const step = battle.log.length;
-  const myTurn = battle.turn === side;
-  const striker = battle.turn && weapon(myTurn ? battle.myWeapon : opponent.weapon);
-  const weapons = [DEFAULT_WEAPON, ...new Set(inSlot(me.items, 'hands'))];
+  // The roll being tapped in belongs to this step: it clears itself once the roll is in.
+  const [roll, setRoll] = useState<{ step: number; dice: number[] }>({ step, dice: [] });
+  const dice = roll.step === step ? roll.dice : [];
+  const setDice = (next: number[]) => setRoll({ step, dice: next });
+  const { side } = battle;
+  const fighterOf = (s: Side) => (s === 'attacker' ? battle.attacker : battle.defender);
+  const them = fighterOf(side === 'attacker' ? 'defender' : 'attacker').name;
+  const name = (s: Side) => (s === side ? 'You' : fighterOf(s).name);
+  const send = (action: 'strike' | 'flee') => {
+    if (dice.length === 2) onAct({ action, dice: [dice[0]!, dice[1]!], step });
+  };
   const fleeHint = `Roll ${FLEE_TARGET} or more to get away`;
 
   let body: React.ReactNode;
@@ -200,114 +266,48 @@ export function BattleScreen({
             Or try to flee: {fleeHint}. If you fail, the fight starts and you lose your first
             strike.
           </p>
-          <DiceInput
-            label="Try to flee"
-            busy={busy}
-            onSubmit={(dice) => onAct({ action: 'flee', dice, step })}
-          />
+          <DicePad dice={dice} onChange={setDice} />
+          <button disabled={busy || dice.length !== 2} onClick={() => send('flee')}>
+            🏃 Try to flee: {rollText(dice)}
+          </button>
         </>
       );
-  } else if (battle.turn === null) {
-    body = (
-      <>
-        <h3>Round {battle.round}: pick your weapon</h3>
-        <div className="tiles">
-          {weapons.map((key) => {
-            const w = weapon(key);
-            return (
-              <button
-                key={key}
-                className={`tile ${battle.myWeapon === key ? 'selected' : ''}`}
-                disabled={busy}
-                onClick={() => onAct({ action: 'weapon', weapon: key })}
-              >
-                <span className="tile-icon">{w.icon}</span>
-                <span className="tile-name">{w.name}</span>
-                <span className="tile-stats">
-                  ⚡{w.speed} · 💥{w.damage}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {battle.myWeapon && (
-          <p className="small muted">
-            {itemIcon(battle.myWeapon)} {itemName(battle.myWeapon)}: hits on{' '}
-            {describeHit(weapon(battle.myWeapon).hit)}.
-          </p>
-        )}
-        <p className="small">
-          {opponent.ready ? `${them} is ready.` : `Waiting for ${them} to pick…`}
-          {battle.forfeit === side && ' You lost this round’s strike trying to flee.'}
-        </p>
-      </>
-    );
-  } else if (fleeing && myTurn) {
-    body = (
-      <>
-        <h3>🏃 Try to flee</h3>
-        <p className="small">{fleeHint}. If you fail, you lose this strike.</p>
-        <DiceInput
-          label="Flee"
-          busy={busy}
-          onSubmit={(dice) => {
-            onAct({ action: 'flee', dice, step });
-            setFleeing(false);
-          }}
-        />
-        <button className="ghost" onClick={() => setFleeing(false)}>
-          Back to fighting
-        </button>
-      </>
-    );
   } else {
     body = (
       <>
-        <h3>
-          Round {battle.round}: {myTurn ? 'your strike!' : `${them} strikes`}
-        </h3>
-        <p className="small">
-          {myTurn ? 'Roll two dice' : `${them} rolls`} with the {striker!.icon} {striker!.name}:
-          hits on {describeHit(striker!.hit)}, {striker!.damage} damage.
-          {!myTurn && ' Either phone can tap in the roll.'}
+        <p className="duel-round">
+          Round {battle.round}
+          {battle.turn && (
+            <> · {name(battle.turn) === 'You' ? 'your' : `${name(battle.turn)}’s`} strike</>
+          )}
         </p>
-        <DiceInput
-          label={myTurn ? 'Strike' : `Enter ${them}’s roll`}
-          busy={busy}
-          onSubmit={(dice) => onAct({ action: 'strike', dice, step })}
-        />
-        {myTurn && (
-          <button className="ghost" onClick={() => setFleeing(true)}>
-            🏃 Try to flee instead
-          </button>
-        )}
+        <DicePad dice={dice} onChange={setDice} />
+        <div className="duel">
+          {(['attacker', 'defender'] as const).map((s) => (
+            <FighterSide
+              key={s}
+              fighter={fighterOf(s)}
+              role={s === 'attacker' ? 'Challenger' : 'Challenged'}
+              isMe={s === side}
+              turn={battle.turn === s}
+              forfeit={battle.forfeit === s}
+              dice={dice}
+              busy={busy}
+              onWeapon={(key) => onAct({ action: 'weapon', side: s, weapon: key })}
+              onRoll={send}
+            />
+          ))}
+        </div>
+        <p className="muted small">
+          Roll two real dice and tap what they show; either phone can tap in either roll. Weapons
+          stay picked between rounds, and the faster one strikes first.
+        </p>
       </>
     );
   }
 
   return (
     <div className="battle-screen">
-      <div className="battle-fighters">
-        <div>
-          <strong>{me.name}</strong>
-          <HpBar hp={me.hp} maxHp={me.maxHp} />
-          {battle.myWeapon && (
-            <span className="small">
-              {itemIcon(battle.myWeapon)} {itemName(battle.myWeapon)}
-            </span>
-          )}
-        </div>
-        <span className="versus">VS</span>
-        <div>
-          <strong>{them}</strong>
-          <HpBar hp={opponent.hp} maxHp={opponent.maxHp} />
-          {opponent.weapon && (
-            <span className="small">
-              {itemIcon(opponent.weapon)} {itemName(opponent.weapon)}
-            </span>
-          )}
-        </div>
-      </div>
       {error && <p className="error">{error}</p>}
       <div className="battle-body">{body}</div>
       {battle.status !== 'ended' && (

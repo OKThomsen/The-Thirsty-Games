@@ -1,4 +1,4 @@
-import { itemByKey, slotOf, takeItem, validDice, withoutItem } from '@thirsty/core';
+import { itemByKey, slotOf, takeItem, validDice, withoutItem, type Side } from '@thirsty/core';
 import { and, asc, count, desc, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
@@ -481,6 +481,7 @@ export const playerRoutes: FastifyPluginAsync<{
   app.post<{
     Body: {
       action: 'accept' | 'cancel' | 'weapon' | 'strike' | 'flee';
+      side?: Side;
       weapon?: string;
       dice?: number[];
       step?: number;
@@ -496,6 +497,7 @@ export const playerRoutes: FastifyPluginAsync<{
           properties: {
             action: { type: 'string', enum: ['accept', 'cancel', 'weapon', 'strike', 'flee'] },
             weapon: { type: 'string', minLength: 1, maxLength: 40 },
+            side: { type: 'string', enum: ['attacker', 'defender'] },
             dice: {
               type: 'array',
               minItems: 2,
@@ -513,10 +515,12 @@ export const playerRoutes: FastifyPluginAsync<{
       const battle = await openBattleOf(db, row.tribute.id);
       if (!battle) return reply.code(409).send({ error: 'no_battle' });
       const { action, weapon, dice, step } = request.body;
+      const side = battle.attackerId === row.tribute.id ? 'attacker' : 'defender';
       let input: BattleAction;
       if (action === 'weapon') {
         if (!weapon) return reply.code(400).send({ error: 'bad_request' });
-        input = { kind: 'weapon', weapon };
+        // Without a side: the player's own weapon.
+        input = { kind: 'weapon', side: request.body.side ?? side, weapon };
       } else if (action === 'strike' || action === 'flee') {
         if (!dice || !validDice(dice) || step === undefined)
           return reply.code(400).send({ error: 'bad_dice' });
@@ -524,7 +528,6 @@ export const playerRoutes: FastifyPluginAsync<{
       } else {
         input = { kind: action };
       }
-      const side = battle.attackerId === row.tribute.id ? 'attacker' : 'defender';
       const result = await act(db, battle.id, side, input);
       if (typeof result === 'string') return reply.code(409).send({ error: result });
       hub.gameChanged(row.game.id);
