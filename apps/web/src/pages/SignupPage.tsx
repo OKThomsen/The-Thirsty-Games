@@ -23,7 +23,12 @@ export function SignupPage() {
       <form className="card form" onSubmit={submit}>
         <label>
           Name (shown in the game)
-          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={40} required />
+          <input
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            maxLength={40}
+            required
+          />
         </label>
         <label>
           Username
@@ -38,10 +43,21 @@ export function SignupPage() {
         </label>
         <label>
           Password (at least 8 characters)
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password" required />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={8}
+            autoComplete="new-password"
+            required
+          />
         </label>
-        {signup.isError && <p className="error">{(code && errorText[code]) ?? 'Sign-up failed.'}</p>}
-        <button className="primary" disabled={signup.isPending}>Sign up</button>
+        {signup.isError && (
+          <p className="error">{(code && errorText[code]) ?? 'Sign-up failed.'}</p>
+        )}
+        <button className="primary" disabled={signup.isPending}>
+          Sign up
+        </button>
         <p className="muted">
           Already a tribute? <Link to="/login">Log in</Link>
         </p>

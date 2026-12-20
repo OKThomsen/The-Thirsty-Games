@@ -19,7 +19,7 @@ import { News } from '../../components/News';
 import { useServerConfig } from '../../config';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
 import { HpBar } from '../../components/HpBar';
-import { errorText, itemName, timeAgo } from '../../format';
+import { errorText, itemIcon, itemName, timeAgo } from '../../format';
 import type { GameState, UserAccount } from '../../types';
 
 function errorOf(error: unknown) {
@@ -345,7 +345,9 @@ export function GamePage() {
               </div>
               <HpBar hp={t.hp} maxHp={t.maxHp} />
               <div className="muted small">
-                {t.items.length > 0 ? t.items.map(itemName).join(', ') : 'No items'}
+                {t.items.length > 0
+                  ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(', ')
+                  : 'No items'}
                 {t.pendingItem && ` · deciding on a ${itemName(t.pendingItem)}`}
                 {' · '}
                 {t.position

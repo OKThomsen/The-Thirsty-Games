@@ -105,7 +105,7 @@ export function Bars({
     lat: number;
     lng: number;
     radiusM: number;
-    supplies?: number;
+    stock?: string[];
   }[];
 }) {
   return (
@@ -120,7 +120,8 @@ export function Bars({
           <Marker position={h} icon={icons.bar}>
             <Tooltip direction="top" offset={[0, -12]}>
               {h.name}
-              {h.supplies !== undefined && ` · ${h.supplies} supplies`}
+              {h.stock !== undefined &&
+                ` · ${h.stock.length} item${h.stock.length === 1 ? '' : 's'}`}
             </Tooltip>
           </Marker>
         </span>

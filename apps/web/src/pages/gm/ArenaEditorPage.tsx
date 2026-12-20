@@ -1,4 +1,10 @@
-import { DEFAULT_HOTSPOT_RADIUS_M, MIN_ZONE_RADIUS_M, ODENSE, type ArenaLayout, type LatLng } from '@thirsty/core';
+import {
+  DEFAULT_HOTSPOT_RADIUS_M,
+  MIN_ZONE_RADIUS_M,
+  ODENSE,
+  type ArenaLayout,
+  type LatLng,
+} from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type L from 'leaflet';
 import { useEffect, useState } from 'react';
@@ -85,7 +91,11 @@ export function ArenaEditorPage() {
       update({
         hotspots: [
           ...draft.hotspots,
-          { name: `Bar ${draft.hotspots.length + 1}`, position: point, radiusM: DEFAULT_HOTSPOT_RADIUS_M },
+          {
+            name: `Bar ${draft.hotspots.length + 1}`,
+            position: point,
+            radiusM: DEFAULT_HOTSPOT_RADIUS_M,
+          },
         ],
       });
     } else if (tool === 'zone') {
@@ -158,11 +168,15 @@ export function ArenaEditorPage() {
           {id !== undefined &&
             (confirmDelete ? (
               <>
-                <button className="danger" onClick={() => remove.mutate()}>Delete for good</button>
+                <button className="danger" onClick={() => remove.mutate()}>
+                  Delete for good
+                </button>
                 <button onClick={() => setConfirmDelete(false)}>Cancel</button>
               </>
             ) : (
-              <button className="ghost" onClick={() => setConfirmDelete(true)}>Delete arena</button>
+              <button className="ghost" onClick={() => setConfirmDelete(true)}>
+                Delete arena
+              </button>
             ))}
         </div>
         {save.isError && <p className="error">Saving failed. Check that every bar has a name.</p>}
@@ -178,18 +192,26 @@ export function ArenaEditorPage() {
           draggable
           eventHandlers={{ dragend: (e) => update({ cornucopia: toLatLng(e) }) }}
         >
-          <Tooltip direction="top" offset={[0, -14]}>Cornucopia</Tooltip>
+          <Tooltip direction="top" offset={[0, -14]}>
+            Cornucopia
+          </Tooltip>
         </Marker>
         {draft.hotspots.map((h, i) => (
           <span key={i}>
-            <Circle center={h.position} radius={h.radiusM} pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }} />
+            <Circle
+              center={h.position}
+              radius={h.radiusM}
+              pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }}
+            />
             <Marker
               position={h.position}
               icon={icons.bar}
               draggable
               eventHandlers={{ dragend: (e) => updateBar(i, { position: toLatLng(e) }) }}
             >
-              <Tooltip direction="top" offset={[0, -12]} permanent>{h.name}</Tooltip>
+              <Tooltip direction="top" offset={[0, -12]} permanent>
+                {h.name}
+              </Tooltip>
             </Marker>
           </span>
         ))}

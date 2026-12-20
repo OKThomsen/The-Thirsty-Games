@@ -26,10 +26,15 @@ export function News({
   return (
     <ul className="news">
       {news.slice(0, limit).map((e) => (
-        <li key={e.id} className={`${e.tributeId !== null ? 'private' : ''} ${isNew?.(e) ? 'new' : ''}`}>
+        <li
+          key={e.id}
+          className={`${e.tributeId !== null ? 'private' : ''} ${isNew?.(e) ? 'new' : ''}`}
+        >
           <span className="news-icon">{ICON[e.kind]}</span>
           <span>
-            {names && e.tributeId !== null && <strong>To {names.get(e.tributeId) ?? 'a tribute'}: </strong>}
+            {names && e.tributeId !== null && (
+              <strong>To {names.get(e.tributeId) ?? 'a tribute'}: </strong>
+            )}
             {e.message?.replace(/^(📦|🪂|☣) /u, '')}
             <span className="muted small"> · {timeAgo(e.createdAt)}</span>
           </span>

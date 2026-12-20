@@ -12,7 +12,8 @@ export function GamesPage() {
   const [name, setName] = useState('');
   const [arenaId, setArenaId] = useState('');
   const create = useMutation({
-    mutationFn: () => api<{ id: number }>('/games', { method: 'POST', body: { name, arenaId: Number(arenaId) } }),
+    mutationFn: () =>
+      api<{ id: number }>('/games', { method: 'POST', body: { name, arenaId: Number(arenaId) } }),
     onSuccess: ({ id }) => {
       void queryClient.invalidateQueries({ queryKey: ['games'] });
       void navigate(`/gm/games/${id}`);
@@ -27,7 +28,12 @@ export function GamesPage() {
     <main className="page">
       <h1>Games</h1>
       <form className="card form row" onSubmit={submit}>
-        <input placeholder="Game name, e.g. The 1st Thirsty Games" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input
+          placeholder="Game name, e.g. The 1st Thirsty Games"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
         <select value={arenaId} onChange={(e) => setArenaId(e.target.value)} required>
           <option value="">Choose arena…</option>
           {arenas.data?.map((a) => (
@@ -36,7 +42,9 @@ export function GamesPage() {
             </option>
           ))}
         </select>
-        <button className="primary" disabled={create.isPending}>New game</button>
+        <button className="primary" disabled={create.isPending}>
+          New game
+        </button>
       </form>
       {arenas.data?.length === 0 && (
         <p className="muted">

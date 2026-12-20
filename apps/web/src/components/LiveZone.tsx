@@ -1,4 +1,10 @@
-import { zoneAt, zonePhase, type Circle as ZoneCircle, type ZonePhase, type ZoneShrink } from '@thirsty/core';
+import {
+  zoneAt,
+  zonePhase,
+  type Circle as ZoneCircle,
+  type ZonePhase,
+  type ZoneShrink,
+} from '@thirsty/core';
 import { useEffect, useState } from 'react';
 import { Circle } from 'react-leaflet';
 
@@ -45,9 +51,13 @@ export function ZoneCountdown({ phase, className = '' }: { phase: ZonePhase; cla
   return (
     <div className={`zone-countdown ${phase.phase} ${className}`}>
       {phase.phase === 'announced' ? (
-        <>⭕ Zone closes in <strong>{clock(phase.msLeft)}</strong></>
+        <>
+          ⭕ Zone closes in <strong>{clock(phase.msLeft)}</strong>
+        </>
       ) : (
-        <>⭕ Zone closing: <strong>{clock(phase.msLeft)}</strong> left</>
+        <>
+          ⭕ Zone closing: <strong>{clock(phase.msLeft)}</strong> left
+        </>
       )}
     </div>
   );

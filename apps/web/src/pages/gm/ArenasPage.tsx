@@ -9,7 +9,9 @@ export function ArenasPage() {
     <main className="page">
       <div className="row spread">
         <h1>Arenas</h1>
-        <Link className="button primary" to="/gm/arenas/new">New arena</Link>
+        <Link className="button primary" to="/gm/arenas/new">
+          New arena
+        </Link>
       </div>
       <ul className="list">
         {arenas.data?.map((a) => (

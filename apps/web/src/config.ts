@@ -7,5 +7,9 @@ export interface ServerConfig {
 }
 
 export function useServerConfig(): ServerConfig | undefined {
-  return useQuery({ queryKey: ['config'], queryFn: () => api<ServerConfig>('/config'), staleTime: Infinity }).data;
+  return useQuery({
+    queryKey: ['config'],
+    queryFn: () => api<ServerConfig>('/config'),
+    staleTime: Infinity,
+  }).data;
 }

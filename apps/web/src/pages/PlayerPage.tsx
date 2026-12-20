@@ -1,4 +1,4 @@
-import { distanceM, insideCircle, itemByKey, type Item, type LatLng } from '@thirsty/core';
+import { distanceM, inSlot, insideCircle, slotOf, type LatLng } from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
@@ -15,10 +15,12 @@ import {
   Zone,
 } from '../components/GameMap';
 import { useServerConfig } from '../config';
+import { BarLoot } from '../components/BarLoot';
 import { HpBar } from '../components/HpBar';
+import { Inventory } from '../components/Inventory';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
-import { errorText, itemName, timeAgo } from '../format';
+import { describeItem, errorText, itemIcon, itemName, timeAgo } from '../format';
 import type { FallenEvent, GameEvent, MyGame } from '../types';
 
 /** How often the open app sends its GPS position (it reads it continuously). */
@@ -127,8 +129,6 @@ function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
   };
 }
 
-const isWeapon = (item: Item | undefined) => item?.kind === 'weapon';
-
 export function PlayerPage({ name }: { name: string }) {
   const logout = useLogout();
   const queryClient = useQueryClient();
@@ -141,22 +141,29 @@ export function PlayerPage({ name }: { name: string }) {
   const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
   const news = useUnseenNews(game?.id, game?.news ?? []);
   const liveZone = useLiveZone(game?.zone, game?.zoneShrink);
-  const [found, setFound] = useState<string | null>(null);
-  const [dropping, setDropping] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
-      api<{ item?: string }>(`/me/${path}`, { method: 'POST', body }),
-    onSuccess: (result, { path }) => {
-      if (path === 'search' && result?.item) setFound(result.item);
-      setDropping(null);
+      api<{ leftAt?: string | null }>(`/me/${path}`, { method: 'POST', body }),
+    onSuccess: (result, { path, body }) => {
+      const item = (body as { item?: string }).item;
+      if (path === 'take' && item) setNotice(`${itemIcon(item)} You took the ${itemName(item)}.`);
+      if (path === 'drop' && item) {
+        setNotice(
+          result?.leftAt
+            ? `You left the ${itemName(item)} at ${result.leftAt}.`
+            : `You threw away the ${itemName(item)}.`,
+        );
+      }
       return refresh();
     },
+    onMutate: () => setNotice(null),
   });
   const actError =
     act.error instanceof ApiError
-      ? act.error.code && errorText[act.error.code]
+      ? (act.error.code && errorText[act.error.code]) || 'Something went wrong.'
       : act.error
         ? 'Something went wrong.'
         : null;
@@ -185,11 +192,10 @@ export function PlayerPage({ name }: { name: string }) {
     : [];
   const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
   const atBar =
-    me.position && fresh
+    running && me.position && fresh
       ? game.hotspots.find((h) => distanceM(me.position!, h) <= h.radiusM + allowance)
       : undefined;
-  const weapons = me.items.filter((k) => isWeapon(itemByKey(k)));
-  const supplies = me.items.filter((k) => !isWeapon(itemByKey(k)));
+  const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
 
   return (
     <main className="player">
@@ -209,16 +215,20 @@ export function PlayerPage({ name }: { name: string }) {
       {me.pendingItem && me.alive && (
         <div className="modal-backdrop">
           <div className="card modal">
-            <h3>You found a {itemName(me.pendingItem)}!</h3>
+            <h3>
+              🪂 A sponsor sent you a {itemIcon(me.pendingItem)} {itemName(me.pendingItem)}!
+            </h3>
+            <p className="small muted">{describeItem(me.pendingItem)}</p>
             <p className="small">
-              Your hands are full. Drop a weapon to take it, or leave it behind.
+              Your {slotOf(me.pendingItem) === 'hands' ? 'hands are' : 'backpack is'} full. Give
+              something up for it, or leave it.
             </p>
-            {weapons.map((w, i) => (
+            {pendingSwaps.map((swap) => (
               <button
-                key={`${w}-${i}`}
-                onClick={() => act.mutate({ path: 'pending', body: { drop: w } })}
+                key={swap}
+                onClick={() => act.mutate({ path: 'pending', body: { drop: swap } })}
               >
-                Drop {itemName(w)}, take {itemName(me.pendingItem!)}
+                Give up {itemIcon(swap)} {itemName(swap)}
               </button>
             ))}
             <button
@@ -226,17 +236,6 @@ export function PlayerPage({ name }: { name: string }) {
               onClick={() => act.mutate({ path: 'pending', body: { drop: null } })}
             >
               Leave the {itemName(me.pendingItem)}
-            </button>
-          </div>
-        </div>
-      )}
-      {found && !me.pendingItem && (
-        <div className="modal-backdrop" onClick={() => setFound(null)}>
-          <div className="card modal">
-            <h3>You found: {itemName(found)}</h3>
-            <p className="small muted">{describe(found)}</p>
-            <button className="primary" onClick={() => setFound(null)}>
-              Nice
             </button>
           </div>
         </div>
@@ -288,65 +287,34 @@ export function PlayerPage({ name }: { name: string }) {
           </p>
         ))}
       {actError && <p className="error">{actError}</p>}
+      {notice && !actError && <p className="notice">{notice}</p>}
 
-      {running && me.alive && atBar && (
-        <section className="card at-bar">
-          <h3>🍺 You are at {atBar.name}</h3>
-          {atBar.searched ? (
-            <p className="muted small">You've searched this bar. Wait for the next airdrop.</p>
-          ) : atBar.supplies > 0 ? (
-            <button
-              className="primary"
-              disabled={act.isPending}
-              onClick={() => act.mutate({ path: 'search', body: { hotspotId: atBar.id } })}
-            >
-              🔎 Search for supplies ({atBar.supplies} left)
-            </button>
-          ) : (
-            <p className="muted small">Picked clean. Wait for an airdrop.</p>
-          )}
-        </section>
+      {me.alive && atBar && (
+        <BarLoot
+          bar={atBar}
+          items={me.items}
+          busy={act.isPending}
+          onTake={(item, swap) =>
+            act.mutate({
+              path: 'take',
+              body: { hotspotId: atBar.id, item, ...(swap ? { swap } : {}) },
+            })
+          }
+        />
       )}
 
       <section className="card">
         <h2>{name}</h2>
         <HpBar hp={me.hp} maxHp={me.maxHp} />
         {!me.alive && <p className="error">You have fallen. Join the gamemaster for a drink.</p>}
-        <h3>Weapons</h3>
-        <div className="item-row">
-          <span>
-            Fists <span className="muted small">· always</span>
-          </span>
-        </div>
-        {weapons.map((key, i) => (
-          <ItemRow
-            key={`${key}-${i}`}
-            itemKey={key}
-            alive={me.alive}
-            dropping={dropping === `${key}-${i}`}
-            onDropStart={() => setDropping(`${key}-${i}`)}
-            onCancel={() => setDropping(null)}
-            onDrop={() => act.mutate({ path: 'drop', body: { item: key } })}
-          />
-        ))}
-        <h3>Supplies</h3>
-        {supplies.length === 0 && <p className="muted small">None yet. Search the bars.</p>}
-        {supplies.map((key, i) => (
-          <ItemRow
-            key={`${key}-${i}`}
-            itemKey={key}
-            alive={me.alive}
-            dropping={dropping === `s-${key}-${i}`}
-            onUse={
-              running && itemByKey(key)?.kind === 'supply'
-                ? () => act.mutate({ path: 'use', body: { item: key } })
-                : undefined
-            }
-            onDropStart={() => setDropping(`s-${key}-${i}`)}
-            onCancel={() => setDropping(null)}
-            onDrop={() => act.mutate({ path: 'drop', body: { item: key } })}
-          />
-        ))}
+        <Inventory
+          items={me.items}
+          alive={me.alive}
+          canUse={running}
+          atBar={atBar?.name ?? null}
+          onUse={(item) => act.mutate({ path: 'use', body: { item } })}
+          onDrop={(item) => act.mutate({ path: 'drop', body: { item } })}
+        />
         <p className="muted small">
           {test.active ? 'Test location on (real GPS not sent)' : gpsStatus}
           {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
@@ -360,64 +328,5 @@ export function PlayerPage({ name }: { name: string }) {
         <News news={game.news} isNew={(e) => e.id > news.seen} />
       </section>
     </main>
-  );
-}
-
-function describe(key: string): string {
-  const item = itemByKey(key);
-  if (!item) return '';
-  return item.kind === 'weapon'
-    ? `${item.damage} damage · speed ${item.speed} · hits on: ${item.hitRule}`
-    : item.description;
-}
-
-function ItemRow({
-  itemKey,
-  alive,
-  dropping,
-  onUse,
-  onDropStart,
-  onDrop,
-  onCancel,
-}: {
-  itemKey: string;
-  alive: boolean;
-  dropping: boolean;
-  onUse?: () => void;
-  onDropStart: () => void;
-  onDrop: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div className="item-row">
-      <span>
-        {itemName(itemKey)} <span className="muted small">· {describe(itemKey)}</span>
-      </span>
-      {alive && (
-        <span className="row">
-          {dropping ? (
-            <>
-              <button className="danger small" onClick={onDrop}>
-                Drop
-              </button>
-              <button className="small" onClick={onCancel}>
-                Keep
-              </button>
-            </>
-          ) : (
-            <>
-              {onUse && (
-                <button className="primary small" onClick={onUse}>
-                  Use
-                </button>
-              )}
-              <button className="ghost small" onClick={onDropStart}>
-                Drop…
-              </button>
-            </>
-          )}
-        </span>
-      )}
-    </div>
   );
 }

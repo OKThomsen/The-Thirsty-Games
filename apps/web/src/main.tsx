@@ -24,7 +24,8 @@ import './styles.css';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 3,
+      retry: (failures, error) =>
+        !(error instanceof ApiError && error.status < 500) && failures < 3,
     },
   },
 });

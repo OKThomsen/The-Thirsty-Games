@@ -16,7 +16,7 @@ import {
 import { HpBar } from '../components/HpBar';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
-import { itemName } from '../format';
+import { itemIcon, itemName } from '../format';
 import type { FallenEvent, GameState } from '../types';
 
 /** An announcement this recent still plays when /live is opened. */
@@ -130,7 +130,9 @@ export function LivePage() {
               </div>
               <HpBar hp={t.hp} maxHp={t.maxHp} />
               <div className="live-items">
-                {t.items.length > 0 ? t.items.map(itemName).join(' · ') : 'Fists only'}
+                {t.items.length > 0
+                  ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(' · ')
+                  : 'Fists only'}
               </div>
             </li>
           ))}

@@ -8,10 +8,10 @@ export type GameAction = (
   options?: { onSuccess?: () => void },
 ) => void;
 
-/** Restock bars: more supplies, and everyone may search them again. */
+/** Restock bars: random items dropped at each. Everyone hears where. */
 export function AirdropTool({ state, act }: { state: GameState; act: GameAction }) {
   const [chosen, setChosen] = useState<Set<number>>(new Set());
-  const [supplies, setSupplies] = useState(3);
+  const [count, setCount] = useState(3);
   const toggle = (id: number) => {
     const next = new Set(chosen);
     if (next.has(id)) next.delete(id);
@@ -19,30 +19,42 @@ export function AirdropTool({ state, act }: { state: GameState; act: GameAction 
     setChosen(next);
   };
   const drop = (hotspotIds: number[]) =>
-    act({ path: '/airdrop', body: { hotspotIds, supplies } }, { onSuccess: () => setChosen(new Set()) });
+    act(
+      { path: '/airdrop', body: { hotspotIds, count } },
+      { onSuccess: () => setChosen(new Set()) },
+    );
   return (
     <details className="tool">
       <summary>📦 Airdrop</summary>
-      <p className="muted small">Adds supplies and lets every tribute search the bar again. Everyone hears about it.</p>
+      <p className="muted small">Drops random items at the bars. Everyone hears where.</p>
       <ul className="check-list">
         {state.hotspots.map((h) => (
           <li key={h.id}>
             <label>
               <input type="checkbox" checked={chosen.has(h.id)} onChange={() => toggle(h.id)} />
-              {h.name} <span className="muted small">({h.supplies} left)</span>
+              {h.name} <span className="muted small">({h.stock.length} items)</span>
             </label>
           </li>
         ))}
       </ul>
       <label>
-        Supplies per bar
-        <input type="number" min={1} max={50} value={supplies} onChange={(e) => setSupplies(Number(e.target.value))} />
+        Items per bar
+        <input
+          type="number"
+          min={1}
+          max={20}
+          value={count}
+          onChange={(e) => setCount(Number(e.target.value))}
+        />
       </label>
       <div className="row">
         <button className="primary" disabled={chosen.size === 0} onClick={() => drop([...chosen])}>
           Airdrop to {chosen.size} bar{chosen.size === 1 ? '' : 's'}
         </button>
-        <button onClick={() => drop(state.hotspots.map((h) => h.id))} disabled={state.hotspots.length === 0}>
+        <button
+          onClick={() => drop(state.hotspots.map((h) => h.id))}
+          disabled={state.hotspots.length === 0}
+        >
           All bars
         </button>
       </div>
@@ -65,7 +77,9 @@ export function SponsorTool({ state, act }: { state: GameState; act: GameAction 
         <select value={tributeId} onChange={(e) => setTributeId(e.target.value)}>
           <option value="">Choose a tribute…</option>
           {alive.map((t) => (
-            <option key={t.id} value={t.id}>{t.name}</option>
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
           ))}
         </select>
         <select value={item} onChange={(e) => setItem(e.target.value)}>
@@ -75,13 +89,25 @@ export function SponsorTool({ state, act }: { state: GameState; act: GameAction 
             </option>
           ))}
         </select>
-        <input placeholder="Note from the sponsor (optional)" maxLength={200} value={message} onChange={(e) => setMessage(e.target.value)} />
+        <input
+          placeholder="Note from the sponsor (optional)"
+          maxLength={200}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+        />
         <button
           className="primary"
           disabled={!tributeId}
           onClick={() =>
             act(
-              { path: '/sponsor', body: { tributeId: Number(tributeId), item, ...(message.trim() ? { message } : {}) } },
+              {
+                path: '/sponsor',
+                body: {
+                  tributeId: Number(tributeId),
+                  item,
+                  ...(message.trim() ? { message } : {}),
+                },
+              },
               { onSuccess: () => setMessage('') },
             )
           }
@@ -93,7 +119,14 @@ export function SponsorTool({ state, act }: { state: GameState; act: GameAction 
   );
 }
 
-const HAZARD_PRESETS = ['Poison fog', 'Tracker jackers', 'Firestorm', 'Mutts', 'Acid rain', 'Blood rain'];
+const HAZARD_PRESETS = [
+  'Poison fog',
+  'Tracker jackers',
+  'Firestorm',
+  'Mutts',
+  'Acid rain',
+  'Blood rain',
+];
 
 export interface HazardDraft {
   name: string;
@@ -115,7 +148,12 @@ export function HazardTool({
   setDraft: (draft: HazardDraft | null) => void;
 }) {
   const start = () =>
-    setDraft({ name: HAZARD_PRESETS[0]!, area: { center: state.zone.center, radiusM: 80 }, damage: 1, intervalMin: 5 });
+    setDraft({
+      name: HAZARD_PRESETS[0]!,
+      area: { center: state.zone.center, radiusM: 80 },
+      damage: 1,
+      intervalMin: 5,
+    });
   return (
     <details className="tool">
       <summary>☣ Hazards ({state.hazards.length})</summary>
@@ -123,9 +161,17 @@ export function HazardTool({
         {state.hazards.map((h) => (
           <li key={h.id} className="row spread">
             <span>
-              {h.name} <span className="muted small">· {h.damage} HP / {h.intervalMin} min · {Math.round(h.area.radiusM)} m</span>
+              {h.name}{' '}
+              <span className="muted small">
+                · {h.damage} HP / {h.intervalMin} min · {Math.round(h.area.radiusM)} m
+              </span>
             </span>
-            <button className="ghost small" onClick={() => act({ path: `/hazards/${h.id}`, method: 'DELETE' })}>Clear</button>
+            <button
+              className="ghost small"
+              onClick={() => act({ path: `/hazards/${h.id}`, method: 'DELETE' })}
+            >
+              Clear
+            </button>
           </li>
         ))}
       </ul>
@@ -138,15 +184,28 @@ export function HazardTool({
             value=""
             onChange={(e) => {
               const bar = state.hotspots.find((h) => h.id === Number(e.target.value));
-              if (bar) setDraft({ ...draft, area: { center: { lat: bar.lat, lng: bar.lng }, radiusM: Math.max(draft.area.radiusM, bar.radiusM * 1.5) } });
+              if (bar)
+                setDraft({
+                  ...draft,
+                  area: {
+                    center: { lat: bar.lat, lng: bar.lng },
+                    radiusM: Math.max(draft.area.radiusM, bar.radiusM * 1.5),
+                  },
+                });
             }}
           >
             <option value="">Put it on a bar…</option>
             {state.hotspots.map((h) => (
-              <option key={h.id} value={h.id}>{h.name}</option>
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
             ))}
           </select>
-          <input list="hazard-presets" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          <input
+            list="hazard-presets"
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          />
           <datalist id="hazard-presets">
             {HAZARD_PRESETS.map((p) => (
               <option key={p} value={p} />
@@ -154,25 +213,58 @@ export function HazardTool({
           </datalist>
           <label>
             Radius: {Math.round(draft.area.radiusM)} m
-            <input type="range" min={20} max={600} step={10} value={draft.area.radiusM}
-              onChange={(e) => setDraft({ ...draft, area: { ...draft.area, radiusM: Number(e.target.value) } })} />
+            <input
+              type="range"
+              min={20}
+              max={600}
+              step={10}
+              value={draft.area.radiusM}
+              onChange={(e) =>
+                setDraft({ ...draft, area: { ...draft.area, radiusM: Number(e.target.value) } })
+              }
+            />
           </label>
           <div className="row">
             <label>
               Damage
-              <input type="number" min={1} max={10} value={draft.damage} onChange={(e) => setDraft({ ...draft, damage: Number(e.target.value) })} />
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={draft.damage}
+                onChange={(e) => setDraft({ ...draft, damage: Number(e.target.value) })}
+              />
             </label>
             <label>
               Every (min)
-              <input type="number" min={1} max={60} value={draft.intervalMin} onChange={(e) => setDraft({ ...draft, intervalMin: Number(e.target.value) })} />
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={draft.intervalMin}
+                onChange={(e) => setDraft({ ...draft, intervalMin: Number(e.target.value) })}
+              />
             </label>
           </div>
-          <p className="muted small">Tributes inside get {draft.intervalMin} min to escape before the first hit.</p>
+          <p className="muted small">
+            Tributes inside get {draft.intervalMin} min to escape before the first hit.
+          </p>
           <div className="row">
             <button
               className="primary"
               disabled={!draft.name.trim()}
-              onClick={() => act({ path: '/hazards', body: { ...draft, area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) } } }, { onSuccess: () => setDraft(null) })}
+              onClick={() =>
+                act(
+                  {
+                    path: '/hazards',
+                    body: {
+                      ...draft,
+                      area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) },
+                    },
+                  },
+                  { onSuccess: () => setDraft(null) },
+                )
+              }
             >
               Unleash it
             </button>

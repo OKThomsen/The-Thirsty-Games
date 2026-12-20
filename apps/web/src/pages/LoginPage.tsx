@@ -23,14 +23,27 @@ export function LoginPage() {
       <form className="card form" onSubmit={submit}>
         <label>
           Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            required
+          />
         </label>
         <label>
           Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
         </label>
         {login.isError && <p className="error">{(code && errorText[code]) ?? 'Login failed.'}</p>}
-        <button className="primary" disabled={login.isPending}>Log in</button>
+        <button className="primary" disabled={login.isPending}>
+          Log in
+        </button>
         <p className="muted">
           New tribute? <Link to="/signup">Volunteer here</Link>
         </p>

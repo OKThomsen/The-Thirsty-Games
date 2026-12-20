@@ -7,7 +7,10 @@ type LiveMessage =
   | { type: 'games' }
   | ({ type: 'position'; gameId: number; tributeId: number; userId: number } & Position);
 
-function applyPosition(queryClient: QueryClient, message: Extract<LiveMessage, { type: 'position' }>) {
+function applyPosition(
+  queryClient: QueryClient,
+  message: Extract<LiveMessage, { type: 'position' }>,
+) {
   const { type: _, gameId, tributeId, userId: __, ...position } = message;
   const update = (state: GameState | undefined) =>
     state && state.id === gameId
@@ -41,7 +44,9 @@ export function useLiveUpdates(enabled: boolean) {
       socket = new WebSocket(`${protocol}://${location.host}/api/ws`);
       socket.onopen = () => {
         // Anything missed while disconnected.
-        void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'session' });
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey }) => queryKey[0] !== 'session',
+        });
       };
       socket.onmessage = (event) => {
         const message = JSON.parse(event.data as string) as LiveMessage;

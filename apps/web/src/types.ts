@@ -15,11 +15,8 @@ export interface GameHotspot {
   lat: number;
   lng: number;
   radiusM: number;
-  supplies: number;
-  /** Airdrop wave (gamemaster only). */
-  wave?: number;
-  /** Whether this player has searched it since the last airdrop (player only). */
-  searched?: boolean;
+  /** Item keys lying at the bar. */
+  stock: string[];
 }
 
 export type GameStatus = 'setup' | 'running' | 'finished';

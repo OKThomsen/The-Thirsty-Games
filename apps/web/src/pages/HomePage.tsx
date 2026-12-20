@@ -31,7 +31,10 @@ export function HomePage() {
 function PendingRefresh() {
   const queryClient = useQueryClient();
   useEffect(() => {
-    const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: sessionKey }), 15_000);
+    const timer = setInterval(
+      () => void queryClient.invalidateQueries({ queryKey: sessionKey }),
+      15_000,
+    );
     return () => clearInterval(timer);
   }, [queryClient]);
   return null;

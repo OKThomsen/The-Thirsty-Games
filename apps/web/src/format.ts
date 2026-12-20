@@ -10,6 +10,17 @@ export function timeAgo(iso: string, now = Date.now()): string {
 
 export const itemName = (key: string) => itemByKey(key)?.name ?? key;
 
+export const itemIcon = (key: string) => itemByKey(key)?.icon ?? '❔';
+
+/** One line about an item: damage, speed and hit rule for weapons, the effect for supplies. */
+export function describeItem(key: string): string {
+  const item = itemByKey(key);
+  if (!item) return '';
+  return item.kind === 'weapon'
+    ? `${item.damage} damage · speed ${item.speed} · hits on: ${item.hitRule}`
+    : item.description;
+}
+
 export const errorText: Record<string, string> = {
   invalid_credentials: 'Wrong username or password.',
   too_many_attempts: 'Too many attempts. Wait a few minutes.',
@@ -23,9 +34,10 @@ export const errorText: Record<string, string> = {
   no_fallen: 'Nobody has fallen since the last announcement.',
   not_at_bar: "You're not at the bar yet (by your last GPS position).",
   no_position: 'No fresh GPS position. Keep the app open a moment and try again.',
-  no_supplies: 'This bar has been picked clean. Wait for an airdrop.',
-  already_searched: 'You already searched this bar. Wait for the next airdrop.',
-  pending_item: 'Decide what to do with the weapon you found first.',
+  gone: 'Someone else just took that.',
+  inventory_full: 'No room for that. Swap something for it.',
+  bad_swap: 'That swap doesn’t work.',
+  pending_item: 'That tribute has an unclaimed gift already.',
   dead: 'Fallen tributes can’t do that.',
   not_usable: 'That item can’t be used.',
 };
