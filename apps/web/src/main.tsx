@@ -9,6 +9,8 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { LivePage } from './pages/LivePage';
+import { FrontPage } from './pages/FrontPage';
+import { RecapPage } from './pages/RecapPage';
 import { GmLayout } from './pages/gm/GmLayout';
 import { GamesPage } from './pages/gm/GamesPage';
 import { GamePage } from './pages/gm/GamePage';
@@ -49,6 +51,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="login" element={<LoginPage />} />
           <Route path="signup" element={<SignupPage />} />
           <Route path="live" element={<LivePage />} />
+          <Route path="games" element={<FrontPage />} />
+          <Route path="games/:id" element={<RecapPage />} />
           <Route path="gm" element={<GmLayout />}>
             <Route index element={<GamesPage />} />
             <Route path="games/:id" element={<GamePage />} />

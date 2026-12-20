@@ -57,6 +57,13 @@
       "when": 1797793441134,
       "tag": "0007_loot_caches_trades",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797801103777,
+      "tag": "0008_recaps_test_mode",
+      "breakpoints": true
     }
   ]
 }

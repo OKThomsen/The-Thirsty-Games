@@ -17,7 +17,8 @@ RUN npm run build -w @thirsty/core \
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
-    WEB_DIST=/app/apps/web/dist
+    WEB_DIST=/app/apps/web/dist \
+    RECAPS_DIR=/data/recaps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
@@ -28,6 +29,8 @@ COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/server/drizzle apps/server/drizzle
 COPY --from=build /app/apps/web/dist apps/web/dist
+# Owned by node, so the recaps volume mounted here is writable.
+RUN mkdir -p /data/recaps && chown node:node /data/recaps
 USER node
 EXPOSE 3000
 CMD ["node", "apps/server/dist/index.js"]

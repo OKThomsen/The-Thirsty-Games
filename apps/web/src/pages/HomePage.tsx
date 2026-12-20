@@ -1,16 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { Navigate } from 'react-router';
 import { sessionKey, useLogout, useSession } from '../auth';
+import { FrontPage } from './FrontPage';
 import { PlayerPage } from './PlayerPage';
 
-/** The front door: gamemasters go to /gm, players to their game, everyone else to login. */
+/** The front door: players go to their game; everyone else sees the front page. */
 export function HomePage() {
   const session = useSession();
   const logout = useLogout();
   if (session === undefined) return <main className="center muted">Loading…</main>;
-  if (session === null) return <Navigate to="/login" replace />;
-  if (session.role === 'gamemaster') return <Navigate to="/gm" replace />;
+  if (session === null || session.role === 'gamemaster') return <FrontPage />;
   if (session.status === 'pending') {
     return (
       <main className="auth-page">

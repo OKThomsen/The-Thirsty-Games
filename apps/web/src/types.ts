@@ -1,4 +1,4 @@
-import type { Circle, Hazard, Hotspot, LatLng, ZoneShrink } from '@thirsty/core';
+import type { Circle, Hazard, Hotspot, LatLng, Recap, ZoneShrink } from '@thirsty/core';
 
 export interface Position {
   lat: number;
@@ -52,6 +52,10 @@ export interface GameState {
   id: number;
   name: string;
   status: GameStatus;
+  /** Players may set their location on the map; the gamemaster may drag tributes. */
+  testMode: boolean;
+  /** The recap video on the game's public page. */
+  recap: { type: string; size: number } | null;
   /** The zone before the current shrink; see zoneAt for the zone now. */
   zone: Circle;
   zoneShrink: ZoneShrink | null;
@@ -89,6 +93,7 @@ export interface GameSummary {
   id: number;
   name: string;
   status: GameStatus;
+  testMode: boolean;
   createdAt: string;
   tributeCount: number;
 }
@@ -123,6 +128,7 @@ export interface MyGame {
     id: number;
     name: string;
     status: GameStatus;
+    testMode: boolean;
     zone: Circle;
     zoneShrink: ZoneShrink | null;
     cornucopia: LatLng;
@@ -223,4 +229,50 @@ export interface GmTrade {
   to: { name: string; items: string[]; ok: boolean };
   createdAt: string;
   endedAt: string | null;
+}
+
+/** The front page: no login needed. */
+export interface PublicOverview {
+  live: { id: number; name: string; startedAt: string | null; total: number; remaining: number }[];
+  past: {
+    id: number;
+    name: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+    arenaName: string | null;
+    tributes: number;
+    winners: string[];
+    hasVideo: boolean;
+  }[];
+  arenas: {
+    id: number;
+    name: string;
+    zone: Circle;
+    cornucopia: LatLng;
+    hotspots: { name: string; position: LatLng; radiusM: number }[];
+    timesPlayed: number;
+  }[];
+}
+
+export interface Highlight {
+  at: string;
+  kind: string;
+  icon: string;
+  text: string;
+}
+
+/** A finished game's public page. */
+export interface PublicRecap extends Recap {
+  game: {
+    id: number;
+    name: string;
+    arenaName: string | null;
+    startedAt: string | null;
+    finishedAt: string | null;
+    zone: Circle;
+    cornucopia: LatLng;
+    hotspots: Omit<GameHotspot, 'stock'>[];
+  };
+  highlights: Highlight[];
+  video: { type: string; size: number } | null;
 }

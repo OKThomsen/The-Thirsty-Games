@@ -11,7 +11,23 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { Circle, Hotspot, LatLng, PenaltyLog, ZoneShrink } from '@thirsty/core';
+import type {
+  Circle,
+  Death,
+  Hotspot,
+  LatLng,
+  PenaltyLog,
+  TributeStats,
+  ZoneShrink,
+} from '@thirsty/core';
+
+/** A recap video attached to a game, stored in RECAPS_DIR. */
+export interface RecapVideo {
+  file: string;
+  type: string;
+  size: number;
+  uploadedAt: string;
+}
 
 /** Gamemasters. Created only with the CLI (src/cli/gm.ts); never through the API. */
 export const gamemasters = pgTable('gamemasters', {
@@ -85,6 +101,13 @@ export const games = pgTable('games', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
+  /**
+   * Testing mode: players may set their location by clicking the map and the gamemaster may drag
+   * tributes. Test games are left off the public front page.
+   */
+  testMode: boolean('test_mode').notNull().default(false),
+  /** The recap video shown on the game's public page. */
+  recap: jsonb('recap').$type<RecapVideo>(),
 });
 
 /** A game's bars, copied from the arena, with the items lying there. */
@@ -120,6 +143,10 @@ export const tributes = pgTable(
     maxHp: integer('max_hp').notNull(),
     alive: boolean('alive').notNull().default(true),
     diedAt: timestamp('died_at', { withTimezone: true }),
+    /** How they died, for the recap. */
+    death: jsonb('death').$type<Death>(),
+    /** Counters for the recap (walked, bars visited, healed…). */
+    stats: jsonb('stats').$type<TributeStats>().notNull().default({}),
     /** When the gamemaster announced the death. Until then players and /live think they're alive. */
     deathAnnouncedAt: timestamp('death_announced_at', { withTimezone: true }),
     /** Item keys from the core catalogue (weapons and supplies). */

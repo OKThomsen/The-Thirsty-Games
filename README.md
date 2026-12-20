@@ -51,15 +51,26 @@ Browsers only share GPS on HTTPS (or `localhost`), so phones on your Wi-Fi openi
 `http://<your-pc>:8100` won't get a location. Testing with friends' phones needs the hosted
 HTTPS version at https://pubcrawl.kjaer-thomsen.dk (see Production).
 
-## Test tools (local only)
+## Testing mode
 
-With `TEST_TOOLS=true` (the default in `docker-compose.yml`, forced off in
-`docker-compose.prod.yml`):
+A game can be flagged **🧪 Testing mode** when it's created (or toggled on its page at any time),
+locally and on the hosted site alike. In testing mode:
 
 - Players get a **🧪 Test location** switch: their real GPS is ignored and clicking the map puts
   them there (re-sent every 30 s so it stays fresh).
 - On a game page the gamemaster can tick **🧪 Move tributes** and drag any tribute's marker;
   tributes without a position wait at the cornucopia.
+- The game is left off the public front page.
+
+## Front page and recaps
+
+`/` (for anyone not logged in as a player) and `/games` show the past games, the game being
+played now (only how many remain) and the arenas, without logging in. A finished game's page,
+`/games/<id>`, has the winner, awards, a table of stats per tribute, the story of the game
+(kills, escapes, sponsors, airdrops, zone and hazards) and a **recap video**: the gamemaster
+uploads it on the game's page once the game is over (MP4 plays everywhere; up to 8 GB).
+Videos are kept in the `recaps` Docker volume (`RECAPS_DIR`); they are **not** in the nightly
+database backups, so keep your own copy.
 
 ## Production (pubcrawl.kjaer-thomsen.dk)
 

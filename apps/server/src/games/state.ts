@@ -69,6 +69,8 @@ export async function gameState(db: Database, gameId: number) {
     id: game.id,
     name: game.name,
     status: game.status,
+    testMode: game.testMode,
+    recap: game.recap ? { type: game.recap.type, size: game.recap.size } : null,
     zone: game.zone,
     zoneShrink: game.zoneShrink,
     cornucopia: game.cornucopia,

@@ -58,3 +58,26 @@ export const errorText: Record<string, string> = {
   dead: 'Fallen tributes can’t do that.',
   not_usable: 'That item can’t be used.',
 };
+
+/** "20 December 2026". */
+export const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** "21:34", Danish time. */
+export const formatClock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('da-DK', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Copenhagen',
+  });
+
+/** "3 h 12 min", "45 min". */
+export function formatDuration(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** "4.2 km", "350 m". */
+export const formatDistance = (m: number) =>
+  m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;

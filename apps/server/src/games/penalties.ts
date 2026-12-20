@@ -1,4 +1,4 @@
-import { duePenalties, hazardKey, zoneAt, type PenaltyLog } from '@thirsty/core';
+import { duePenalties, hazardKey, zoneAt, type Death, type PenaltyLog } from '@thirsty/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
@@ -6,6 +6,7 @@ import { gameEvents, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
 import { releaseExpiredSpoils } from './battles.js';
 import { hazardsOf } from './state.js';
+import { bumpStats } from './stats.js';
 
 /** How often the server checks who is outside the zone or in a hazard. */
 export const PENALTY_CHECK_MS = 15_000;
@@ -37,10 +38,21 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
       const log: PenaltyLog = { ...t.penaltyLog };
       for (const p of penalties) log[p.key] = now.toISOString();
       const hp = Math.max(0, t.hp - damage);
+      const zoneDamage = penalties
+        .filter((p) => p.key === 'zone')
+        .reduce((s, p) => s + p.damage, 0);
+      // What finished them: a hazard if one hit them now, else the zone.
+      const hazard = penalties.find((p) => p.key !== 'zone');
+      const death: Death = hazard ? { cause: 'hazard', detail: hazard.label } : { cause: 'zone' };
       await db.transaction(async (tx) => {
         await tx
           .update(tributes)
-          .set({ hp, penaltyLog: log, ...(hp === 0 ? { alive: false, diedAt: now } : {}) })
+          .set({
+            hp,
+            penaltyLog: log,
+            stats: bumpStats({ zoneDamage, hazardDamage: damage - zoneDamage }),
+            ...(hp === 0 ? { alive: false, diedAt: now, death } : {}),
+          })
           .where(and(eq(tributes.id, t.id), eq(tributes.alive, true)));
         await tx.insert(gameEvents).values(
           penalties.map((p) => ({

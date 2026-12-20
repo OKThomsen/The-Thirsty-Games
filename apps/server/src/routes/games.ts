@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   circleWithin,
   distanceM,
@@ -43,8 +45,8 @@ const tributeParams = {
 export const gameRoutes: FastifyPluginAsync<{
   db: Database;
   hub: LiveHub;
-  testTools?: boolean;
-}> = async (app, { db, hub, testTools = false }) => {
+  recapsDir: string;
+}> = async (app, { db, hub, recapsDir }) => {
   app.addHook('preHandler', requireGamemaster);
 
   app.get('/games', async () =>
@@ -53,6 +55,7 @@ export const gameRoutes: FastifyPluginAsync<{
         id: games.id,
         name: games.name,
         status: games.status,
+        testMode: games.testMode,
         createdAt: games.createdAt,
         tributeCount: sql<number>`(select count(*)::int from ${tributes} where ${tributes.gameId} = ${games.id})`,
       })
@@ -60,7 +63,7 @@ export const gameRoutes: FastifyPluginAsync<{
       .orderBy(desc(games.createdAt)),
   );
 
-  app.post<{ Body: { name: string; arenaId: number } }>(
+  app.post<{ Body: { name: string; arenaId: number; testMode?: boolean } }>(
     '/games',
     {
       schema: {
@@ -71,6 +74,7 @@ export const gameRoutes: FastifyPluginAsync<{
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 80 },
             arenaId: { type: 'integer', minimum: 1 },
+            testMode: { type: 'boolean' },
           },
         },
       },
@@ -84,6 +88,7 @@ export const gameRoutes: FastifyPluginAsync<{
           .values({
             name: request.body.name,
             arenaId: arena.id,
+            testMode: request.body.testMode ?? false,
             zone: arena.zone,
             cornucopia: arena.cornucopia,
           })
@@ -130,8 +135,9 @@ export const gameRoutes: FastifyPluginAsync<{
       const [row] = await db
         .delete(games)
         .where(eq(games.id, request.params.id))
-        .returning({ id: games.id });
+        .returning({ id: games.id, recap: games.recap });
       if (!row) return reply.code(404).send({ error: 'not_found' });
+      if (row.recap) await rm(join(recapsDir, row.recap.file), { force: true });
       hub.gamesChanged();
       hub.gameChanged(row.id);
       return reply.code(204).send();
@@ -231,7 +237,7 @@ export const gameRoutes: FastifyPluginAsync<{
     async (request, reply) => {
       const [row] = await db
         .update(tributes)
-        .set({ alive: false, hp: 0, diedAt: new Date() })
+        .set({ alive: false, hp: 0, diedAt: new Date(), death: { cause: 'gamemaker' } })
         .where(
           and(
             eq(tributes.id, request.params.tributeId),
@@ -293,13 +299,14 @@ export const gameRoutes: FastifyPluginAsync<{
       if (hp !== undefined) {
         change.hp = hp;
         if (hp === 0 && before.alive) {
-          Object.assign(change, { alive: false, diedAt: now });
+          Object.assign(change, { alive: false, diedAt: now, death: { cause: 'gamemaker' } });
           killed = true;
         } else if (hp > 0 && !before.alive) {
           // A fresh start: no zone damage for one interval after coming back.
           Object.assign(change, {
             alive: true,
             diedAt: null,
+            death: null,
             deathAnnouncedAt: null,
             penaltyLog: { zone: now.toISOString() },
           });
@@ -548,15 +555,39 @@ export const gameRoutes: FastifyPluginAsync<{
     },
   );
 
-  /**
-   * Test tool: moves a tribute, as if their phone had sent this position. Only when the server runs
-   * with TEST_TOOLS=true.
-   */
+  /** Turns testing mode on or off (see games.testMode). */
+  app.put<{ Params: { id: number }; Body: { testMode: boolean } }>(
+    '/games/:id/test-mode',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['testMode'],
+          additionalProperties: false,
+          properties: { testMode: { type: 'boolean' } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [row] = await db
+        .update(games)
+        .set({ testMode: request.body.testMode })
+        .where(eq(games.id, request.params.id))
+        .returning({ id: games.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(row.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Test tool: moves a tribute, as if their phone had sent this position. Testing mode only. */
   app.post<{ Params: { id: number; tributeId: number }; Body: { lat: number; lng: number } }>(
     '/games/:id/tributes/:tributeId/position',
     { schema: { params: tributeParams, body: latLngSchema } },
     async (request, reply) => {
-      if (!testTools) return reply.code(404).send({ error: 'not_found' });
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      if (!game?.testMode) return reply.code(409).send({ error: 'not_test_mode' });
       const { lat, lng } = request.body;
       const seenAt = new Date();
       const [t] = await db

@@ -231,7 +231,15 @@ export async function act(
             // The fallen drop everything: the winner loots it.
             .set({
               hp,
-              ...(hp === 0 ? { alive: false, diedAt: now, items: [], pendingItem: null } : {}),
+              ...(hp === 0
+                ? {
+                    alive: false,
+                    diedAt: now,
+                    death: { cause: 'battle' as const, by: fighter(striker).id },
+                    items: [],
+                    pendingItem: null,
+                  }
+                : {}),
             })
             .where(eq(tributes.id, target.id));
           entry({

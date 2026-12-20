@@ -1048,3 +1048,150 @@ button.big {
   padding: 0.5rem 0.7rem;
 }
 .pin-cache { filter: drop-shadow(0 0 4px rgba(217,166,46,0.9)); }
+
+/* Front page and game recaps (public). */
+.button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.front h2,
+.recap h2 {
+  margin-top: 2rem;
+}
+.hero {
+  text-align: center;
+  padding: 1.5rem 0 0.5rem;
+}
+.hero h1 {
+  font-size: clamp(2rem, 7vw, 3.4rem);
+  margin: 0;
+}
+.center-row {
+  justify-content: center;
+}
+.live-now {
+  border-color: var(--blood);
+}
+.live-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--blood);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.game-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.8rem;
+}
+.game-card {
+  color: inherit;
+  text-decoration: none;
+  display: block;
+  transition: border-color 0.15s;
+}
+.game-card:hover {
+  border-color: var(--gold);
+}
+.game-card h3,
+.arena-card h3 {
+  margin: 0.2rem 0;
+}
+.game-card p {
+  margin: 0.3rem 0;
+}
+.winner-line {
+  color: var(--gold);
+  font-weight: 600;
+}
+.arena-card {
+  padding: 0.6rem;
+}
+.arena-mini {
+  height: 11rem;
+  border-radius: 8px;
+}
+.winner-banner {
+  font-family: Cinzel, serif;
+  font-size: 1.4rem;
+  color: var(--gold);
+  margin: 0.8rem 0 0;
+}
+.recap-video {
+  width: 100%;
+  max-height: 70vh;
+  margin-top: 1rem;
+  border-radius: 12px;
+  background: #000;
+}
+.awards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.6rem;
+}
+.award {
+  display: grid;
+  gap: 0.15rem;
+  text-align: center;
+  padding: 0.8rem;
+}
+.award-icon {
+  font-size: 1.8rem;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+table.stats {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+table.stats th,
+table.stats td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+table.stats th {
+  color: var(--muted);
+  font-weight: 600;
+}
+table.stats tr.survivor td {
+  color: var(--gold);
+}
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-left: 2px solid var(--line);
+}
+.timeline li {
+  display: grid;
+  grid-template-columns: 3.2rem 1.6rem 1fr;
+  gap: 0.3rem;
+  padding: 0.35rem 0 0.35rem 0.7rem;
+}
+.timeline time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.timeline .hl-kill,
+.timeline .hl-death {
+  color: #f0a39c;
+}
+.timeline .hl-end {
+  color: var(--gold);
+  font-weight: 600;
+}
+.recap-map {
+  height: 22rem;
+  border-radius: 12px;
+  margin-bottom: 2rem;
+}

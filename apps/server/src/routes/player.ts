@@ -21,6 +21,7 @@ import {
   nearCache,
 } from '../games/places.js';
 import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trades.js';
+import { bumpStats, trackMovement } from '../games/stats.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 
@@ -95,6 +96,7 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         id: game.id,
         name: game.name,
         status: game.status,
+        testMode: game.testMode,
         zone: game.zone,
         zoneShrink: game.zoneShrink,
         cornucopia: game.cornucopia,
@@ -157,6 +159,9 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
           lastSeenAt: seenAt,
         })
         .where(eq(tributes.id, tribute.id));
+      if (game.status === 'running' && tribute.alive) {
+        await trackMovement(db, tribute, { lat, lng, accuracyM });
+      }
       hub.position({
         type: 'position',
         gameId: game.id,
@@ -262,7 +267,10 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         const items = takeItem(tribute.items, item, swap);
         if (!items) return { error: swap ? 'bad_swap' : 'inventory_full' } as const;
         await save(swap ? [...rest, swap] : rest);
-        await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        await tx
+          .update(tributes)
+          .set({ items, stats: bumpStats({ itemsTaken: 1 }) })
+          .where(eq(tributes.id, tribute.id));
         return { items };
       });
       if ('error' in result) return reply.code(409).send(result);
@@ -324,7 +332,10 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       if ((await openBattleOf(db, tribute.id))?.status === 'active')
         return reply.code(409).send({ error: 'in_battle' });
       const hp = Math.min(tribute.maxHp, tribute.hp + item.heal);
-      await db.update(tributes).set({ items, hp }).where(eq(tributes.id, tribute.id));
+      await db
+        .update(tributes)
+        .set({ items, hp, stats: bumpStats({ healed: hp - tribute.hp }) })
+        .where(eq(tributes.id, tribute.id));
       hub.gameChanged(game.id);
       return { hp };
     },

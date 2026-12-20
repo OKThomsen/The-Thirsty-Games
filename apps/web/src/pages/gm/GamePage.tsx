@@ -18,8 +18,8 @@ import {
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
 import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
-import { useServerConfig } from '../../config';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
+import { RecapTool } from './RecapTool';
 import { BarStockTool, TributeEditor } from './TributeEditor';
 import { HpBar } from '../../components/HpBar';
 import { errorText, itemIcon, itemName, timeAgo } from '../../format';
@@ -60,7 +60,6 @@ export function GamePage() {
   const [confirmKill, setConfirmKill] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [hazard, setHazard] = useState<HazardDraft | null>(null);
-  const config = useServerConfig();
   const [moveTributes, setMoveTributes] = useState(false);
   const [shrinkDelay, setShrinkDelay] = useState(10);
   const [shrinkDuration, setShrinkDuration] = useState(10);
@@ -87,6 +86,26 @@ export function GamePage() {
             {alive} of {state.tributes.length} alive
           </span>
         </p>
+        <label className={`test-bar row ${state.testMode ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={state.testMode}
+            onChange={(e) =>
+              action.mutate({
+                path: '/test-mode',
+                method: 'PUT',
+                body: { testMode: e.target.checked },
+              })
+            }
+          />
+          🧪 Testing mode
+          <span className="muted small">
+            {state.testMode
+              ? 'Players can set their location on the map. Not shown on the front page.'
+              : 'Off: real GPS only.'}
+          </span>
+        </label>
+        {state.status === 'finished' && <RecapTool state={state} />}
         <div className="row">
           {state.status === 'setup' && (
             <button
@@ -371,7 +390,7 @@ export function GamePage() {
           ))}
           {state.tributes.length === 0 && <li className="muted">No tributes yet.</li>}
         </ul>
-        {config?.testTools && (
+        {state.testMode && (
           <label className="test-bar row">
             <input
               type="checkbox"

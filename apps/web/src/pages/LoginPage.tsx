@@ -47,6 +47,9 @@ export function LoginPage() {
         <p className="muted">
           New tribute? <Link to="/signup">Volunteer here</Link>
         </p>
+        <p className="muted small">
+          <Link to="/games">← Past games and arenas</Link>
+        </p>
       </form>
     </main>
   );

@@ -17,6 +17,7 @@ export function GmLayout() {
           </NavLink>
           <NavLink to="/gm/arenas">Arenas</NavLink>
           <NavLink to="/gm/players">Players</NavLink>
+          <NavLink to="/games">Front page</NavLink>
           <a href="/live" target="_blank" rel="noreferrer">
             Live ↗
           </a>

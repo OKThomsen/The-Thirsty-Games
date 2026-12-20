@@ -10,6 +10,7 @@ import { arenaRoutes } from './routes/arenas.js';
 import { authRoutes } from './routes/auth.js';
 import { gameRoutes } from './routes/games.js';
 import { playerRoutes } from './routes/player.js';
+import { publicRoutes, recapRoutes } from './routes/public.js';
 import { userRoutes } from './routes/users.js';
 import { wsRoutes } from './routes/ws.js';
 
@@ -20,8 +21,8 @@ export interface AppOptions {
   secureCookies?: boolean;
   /** The reverse proxy's addresses, in Fastify's `trustProxy` form (e.g. "uniquelocal"). */
   trustProxy?: string;
-  /** Test tools (see config.ts). */
-  testTools?: boolean;
+  /** Where recap videos are kept. */
+  recapsDir?: string;
   logger?: boolean;
   hub?: LiveHub;
 }
@@ -31,7 +32,7 @@ export async function buildApp({
   webDist,
   secureCookies = false,
   trustProxy,
-  testTools = false,
+  recapsDir = join(process.cwd(), 'data', 'recaps'),
   logger = true,
   hub = new LiveHub(),
 }: AppOptions) {
@@ -39,14 +40,14 @@ export async function buildApp({
   await app.register(fastifyWebsocket);
   await app.register(sessionPlugin, { db });
   app.get('/api/health', async () => ({ ok: true }));
-  /** What the frontend needs to know about this server. */
-  app.get('/api/config', async () => ({ testTools }));
   await app.register(authRoutes, { prefix: '/api', db, hub, secureCookies });
   await app.register(userRoutes, { prefix: '/api', db, hub });
   await app.register(arenaRoutes, { prefix: '/api', db });
-  await app.register(gameRoutes, { prefix: '/api', db, hub, testTools });
+  await app.register(gameRoutes, { prefix: '/api', db, hub, recapsDir });
   await app.register(playerRoutes, { prefix: '/api', db, hub });
   await app.register(wsRoutes, { prefix: '/api', hub });
+  await app.register(publicRoutes, { prefix: '/api', db, recapsDir });
+  await app.register(recapRoutes, { prefix: '/api', db, hub, recapsDir });
 
   if (webDist) {
     await app.register(fastifyStatic, { root: webDist, wildcard: false });

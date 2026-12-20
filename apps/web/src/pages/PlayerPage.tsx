@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import {
   CACHE_VISIBLE_M,
   distanceM,
@@ -22,7 +23,6 @@ import {
   TributeMarker,
   Zone,
 } from '../components/GameMap';
-import { useServerConfig } from '../config';
 import { LootPile } from '../components/BarLoot';
 import { StartTrade, TradePanel, type TradeInput } from '../components/Trade';
 import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
@@ -146,8 +146,7 @@ export function PlayerPage({ name }: { name: string }) {
   const { data } = useQuery({ queryKey: ['me', 'game'], queryFn: () => api<MyGame>('/me/game') });
   const game = data?.game ?? null;
   const me = data?.me;
-  const config = useServerConfig();
-  const test = useTestLocation(config?.testTools === true);
+  const test = useTestLocation(game?.testMode === true);
   const gpsStatus = useSendPosition(game !== null && game.status !== 'finished' && !test.active);
   const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
   const news = useUnseenNews(game?.id, game?.news ?? []);
@@ -216,7 +215,12 @@ export function PlayerPage({ name }: { name: string }) {
         <h1 className="title">{name}</h1>
         <div className="card">
           <p>You are not in a game yet. The gamemaster will add you.</p>
-          <button onClick={() => logout.mutate()}>Log out</button>
+          <div className="row">
+            <Link className="button" to="/games">
+              🏆 Past games
+            </Link>
+            <button onClick={() => logout.mutate()}>Log out</button>
+          </div>
         </div>
       </main>
     );
@@ -309,9 +313,14 @@ export function PlayerPage({ name }: { name: string }) {
           <h1 className="title small">{game.name}</h1>
           <span className={`badge status-${game.status}`}>{game.status}</span>
         </div>
-        <button className="ghost" onClick={() => logout.mutate()}>
-          Log out
-        </button>
+        <div className="row">
+          <Link className="ghost button" to="/games" title="Past games and arenas">
+            🏆
+          </Link>
+          <button className="ghost" onClick={() => logout.mutate()}>
+            Log out
+          </button>
+        </div>
       </header>
       <BaseMap className="map player-map">
         <FitZone zone={game.zone} />
@@ -324,7 +333,7 @@ export function PlayerPage({ name }: { name: string }) {
         {me.position && <TributeMarker name={name} position={me.position} alive={me.alive} me />}
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
-      {config?.testTools && (
+      {game.testMode && (
         <div className={`test-bar ${test.active ? 'on' : ''}`}>
           <span>
             🧪 Test location: <strong>{test.active ? 'on' : 'off'}</strong>

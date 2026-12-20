@@ -10,7 +10,6 @@ services:
     environment:
       COOKIE_SECURE: 'true'
       TRUST_PROXY: uniquelocal
-      TEST_TOOLS: 'false'
     networks:
       default:
       web:
