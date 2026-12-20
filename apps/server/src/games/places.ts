@@ -1,0 +1,89 @@
+import { CACHE_MERGE_M, CACHE_VISIBLE_M, distanceM, type LatLng } from '@thirsty/core';
+import { and, eq, sql } from 'drizzle-orm';
+import type { Database } from '../db/client.js';
+import { gameCaches, gameHotspots, tributes } from '../db/schema.js';
+import { positionOf } from './state.js';
+
+export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+export type Db = Database | Tx;
+type Tribute = typeof tributes.$inferSelect;
+type Hotspot = typeof gameHotspots.$inferSelect;
+type Spot = LatLng & { accuracyM?: number | null };
+
+/** A position must be this fresh to count for being at a bar or a cache. */
+export const AT_PLACE_FRESH_MS = 2 * 60 * 1000;
+/** GPS inside bars is poor: allow up to this much of the reported inaccuracy on top of the radius. */
+const BAR_ACCURACY_ALLOWANCE_M = 30;
+/** Caches are outdoors, and small: less slack. */
+const CACHE_ACCURACY_ALLOWANCE_M = 10;
+
+/** Moves battles, trades and loot one at a time per game. */
+export const lockGame = (tx: Tx, gameId: number) =>
+  tx.execute(sql`select pg_advisory_xact_lock(4242, ${gameId})`);
+
+/** The tribute's position if it's fresh enough to stand somewhere. */
+export function freshPosition(t: Tribute, now = Date.now()) {
+  const position = positionOf(t);
+  return position && now - Date.parse(position.seenAt) <= AT_PLACE_FRESH_MS ? position : null;
+}
+
+export const atBar = (spot: Spot, bar: Pick<Hotspot, 'lat' | 'lng' | 'radiusM'>) =>
+  distanceM(spot, bar) <= bar.radiusM + Math.min(spot.accuracyM ?? 0, BAR_ACCURACY_ALLOWANCE_M);
+
+export const nearCache = (spot: Spot, cache: LatLng) =>
+  distanceM(spot, cache) <=
+  CACHE_VISIBLE_M + Math.min(spot.accuracyM ?? 0, CACHE_ACCURACY_ALLOWANCE_M);
+
+/** Why a tribute doesn't count as being at this bar, or null if they do. */
+export function barCheck(tribute: Tribute, bar: Hotspot): 'no_position' | 'not_at_bar' | null {
+  const position = freshPosition(tribute);
+  if (!position) return 'no_position';
+  return atBar(position, bar) ? null : 'not_at_bar';
+}
+
+/** The caches a player can see (and reach) from where they are. */
+export async function cachesNear(db: Db, gameId: number, tribute: Tribute) {
+  const position = freshPosition(tribute);
+  if (!position) return [];
+  const caches = await db.select().from(gameCaches).where(eq(gameCaches.gameId, gameId));
+  return caches
+    .filter((c) => nearCache(position, c))
+    .map((c) => ({ id: c.id, lat: c.lat, lng: c.lng, items: c.items }));
+}
+
+/**
+ * Leaves items at a spot: in the stock of the bar there, otherwise in a cache on the ground
+ * (joining one that's right there). Returns where they went.
+ */
+export async function leaveItems(
+  tx: Tx,
+  gameId: number,
+  items: string[],
+  spot: Spot,
+): Promise<{ bar: string } | { cache: number } | null> {
+  if (items.length === 0) return null;
+  const bars = await tx.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
+  const bar = bars.find((b) => atBar(spot, b));
+  const add = JSON.stringify(items);
+  if (bar) {
+    await tx
+      .update(gameHotspots)
+      .set({ stock: sql`${gameHotspots.stock} || ${add}::jsonb` })
+      .where(eq(gameHotspots.id, bar.id));
+    return { bar: bar.name };
+  }
+  const caches = await tx.select().from(gameCaches).where(eq(gameCaches.gameId, gameId));
+  const near = caches.find((c) => distanceM(spot, c) <= CACHE_MERGE_M);
+  if (near) {
+    await tx
+      .update(gameCaches)
+      .set({ items: sql`${gameCaches.items} || ${add}::jsonb` })
+      .where(and(eq(gameCaches.id, near.id)));
+    return { cache: near.id };
+  }
+  const [cache] = await tx
+    .insert(gameCaches)
+    .values({ gameId, lat: spot.lat, lng: spot.lng, items })
+    .returning({ id: gameCaches.id });
+  return { cache: cache!.id };
+}

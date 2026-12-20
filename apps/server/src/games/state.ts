@@ -1,8 +1,17 @@
 import type { Hazard } from '@thirsty/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
+import {
+  gameCaches,
+  gameEvents,
+  gameHazards,
+  gameHotspots,
+  games,
+  tributes,
+  users,
+} from '../db/schema.js';
 import { battlesOf } from './battles.js';
+import { tradesOf } from './trades.js';
 
 export interface TributePosition {
   lat: number;
@@ -85,6 +94,10 @@ export async function gameState(db: Database, gameId: number) {
     latestFallen: await latestFallen(db, gameId),
     news: news.map(eventOut),
     battles: await battlesOf(db, gameId),
+    trades: await tradesOf(db, gameId),
+    caches: (await db.select().from(gameCaches).where(eq(gameCaches.gameId, gameId))).map(
+      ({ gameId: _, createdAt, ...c }) => ({ ...c, createdAt: createdAt.toISOString() }),
+    ),
   };
 }
 

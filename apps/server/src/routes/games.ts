@@ -538,13 +538,11 @@ export const gameRoutes: FastifyPluginAsync<{
       if (Date.now() >= Date.parse(game.zoneShrink.startsAt))
         return reply.code(409).send({ error: 'shrink_started' });
       await db.update(games).set({ zoneShrink: null }).where(eq(games.id, game.id));
-      await db
-        .insert(gameEvents)
-        .values({
-          gameId: game.id,
-          kind: 'zone',
-          message: '⭕ The Gamemakers changed their minds: the arena stays as it is.',
-        });
+      await db.insert(gameEvents).values({
+        gameId: game.id,
+        kind: 'zone',
+        message: '⭕ The Gamemakers changed their minds: the arena stays as it is.',
+      });
       hub.gameChanged(game.id);
       return reply.code(204).send();
     },

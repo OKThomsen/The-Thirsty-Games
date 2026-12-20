@@ -4,6 +4,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
 import { gameEvents, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
+import { releaseExpiredSpoils } from './battles.js';
 import { hazardsOf } from './state.js';
 
 /** How often the server checks who is outside the zone or in a hazard. */
@@ -64,6 +65,10 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
     applyPenalties(db, hub).catch((error: unknown) =>
       log.error(error, 'Applying penalties failed'),
     );
+    // The winner of a fight had their time to loot: leave the rest where the fight was.
+    releaseExpiredSpoils(db)
+      .then((gameIds) => gameIds.forEach((id) => hub.gameChanged(id)))
+      .catch((error: unknown) => log.error(error, 'Releasing loot failed'));
   }, PENALTY_CHECK_MS);
   return () => clearInterval(timer);
 }

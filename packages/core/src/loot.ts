@@ -78,3 +78,40 @@ export function takeItem(items: readonly string[], key: string, swap?: string): 
   const without = withoutItem(items, swap);
   return without ? [...without, key] : null;
 }
+
+/** Removes each of `keys` once (a multiset difference); null if any isn't carried. */
+export function withoutAll(items: readonly string[], keys: readonly string[]): string[] | null {
+  let rest: string[] | null = [...items];
+  for (const key of keys) {
+    rest = rest && withoutItem(rest, key);
+    if (!rest) return null;
+  }
+  return rest;
+}
+
+/** Whether a set of items fits the hands and backpack. */
+export const fitsLimits = (items: readonly string[]) =>
+  inSlot(items, 'hands').length <= MAX_WEAPONS &&
+  inSlot(items, 'backpack').length <= BACKPACK_SLOTS;
+
+/**
+ * A trade from one side: what they end up with after giving `give` and getting `get`.
+ * 'missing' when they no longer carry what they offered, 'full' when the result doesn't fit.
+ */
+export function afterTrade(
+  items: readonly string[],
+  give: readonly string[],
+  get: readonly string[],
+): string[] | 'missing' | 'full' {
+  const rest = withoutAll(items, give);
+  if (!rest) return 'missing';
+  const result = [...rest, ...get];
+  return fitsLimits(result) ? result : 'full';
+}
+
+/** A cache (items left on the ground) shows on a player's map only this close. Open for tuning. */
+export const CACHE_VISIBLE_M = 20;
+/** Items dropped this close to an existing cache join it. */
+export const CACHE_MERGE_M = 5;
+/** How long the winner of a fight has to loot the fallen before the rest is left behind. */
+export const LOOT_WINDOW_MS = 10 * 60 * 1000;

@@ -1,4 +1,5 @@
 import {
+  LOOT_WINDOW_MS,
   firstStriker,
   fleeSucceeds,
   isHit,
@@ -7,8 +8,10 @@ import {
   type Dice,
   type Side,
 } from '@thirsty/core';
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
+import { freshPosition, leaveItems, lockGame, type Db, type Tx } from './places.js';
+import { positionOf } from './state.js';
 import {
   gameBattles,
   gameEvents,
@@ -18,8 +21,6 @@ import {
   type BattleLogEntry,
 } from '../db/schema.js';
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
-type Db = Database | Tx;
 export type BattleRow = typeof gameBattles.$inferSelect;
 type Tribute = typeof tributes.$inferSelect;
 
@@ -46,10 +47,6 @@ export type BattleError =
 const open = ne(gameBattles.status, 'ended');
 const involving = (tributeId: number) =>
   or(eq(gameBattles.attackerId, tributeId), eq(gameBattles.defenderId, tributeId));
-
-/** Battles move one at a time per game: no two can grab the same tribute. */
-const lockGame = (tx: Tx, gameId: number) =>
-  tx.execute(sql`select pg_advisory_xact_lock(4242, ${gameId})`);
 
 /**
  * Ends open battles that can't go on: a fighter died some other way (zone, hazard, the
@@ -231,7 +228,11 @@ export async function act(
           const hp = Math.max(0, target.hp - weapon.damage);
           await tx
             .update(tributes)
-            .set({ hp, ...(hp === 0 ? { alive: false, diedAt: now } : {}) })
+            // The fallen drop everything: the winner loots it.
+            .set({
+              hp,
+              ...(hp === 0 ? { alive: false, diedAt: now, items: [], pendingItem: null } : {}),
+            })
             .where(eq(tributes.id, target.id));
           entry({
             side: striker,
@@ -241,8 +242,10 @@ export async function act(
             damage: weapon.damage,
             hp,
           });
-          if (hp === 0) end('killed', striker);
-          else advance(striker);
+          if (hp === 0) {
+            end('killed', striker);
+            if (target.items.length > 0) change.spoils = target.items;
+          } else advance(striker);
         } else {
           entry({ side: striker, kind: 'miss', dice: action.dice, weapon: weapon.key });
           advance(striker);
@@ -352,7 +355,11 @@ export async function myBattle(db: Database, gameId: number, me: Tribute) {
     .where(
       and(
         involving(me.id),
-        or(open, sql`${gameBattles.endedAt} > ${new Date(Date.now() - RECENT_MS)}`),
+        or(
+          open,
+          isNotNull(gameBattles.spoils),
+          sql`${gameBattles.endedAt} > ${new Date(Date.now() - RECENT_MS)}`,
+        ),
       ),
     )
     .orderBy(desc(gameBattles.id))
@@ -379,5 +386,63 @@ export async function myBattle(db: Database, gameId: number, me: Tribute) {
       ready: weaponOf(theirSide) !== null,
     },
     myWeapon: weaponOf(mySide),
+    // Only the winner sees what the fallen left, until they move on.
+    spoils: b.winner === mySide ? b.spoils : null,
+    lootUntil:
+      b.spoils && b.endedAt ? new Date(b.endedAt.getTime() + LOOT_WINDOW_MS).toISOString() : null,
   };
+}
+
+/**
+ * Leaves what the winner didn't loot where the fight was: in the bar's stock, or a cache on the
+ * ground. Where is the winner's fresh position, else the fallen's last, else the winner's last.
+ * Returns where it went, for the winner's news.
+ */
+export async function releaseSpoils(tx: Tx, b: BattleRow) {
+  if (!b.spoils) return null;
+  const fighters = await tx
+    .select()
+    .from(tributes)
+    .where(inArray(tributes.id, [b.attackerId, b.defenderId]));
+  const winner = fighters.find(
+    (t) => t.id === (b.winner === 'attacker' ? b.attackerId : b.defenderId),
+  );
+  const loser = fighters.find((t) => t !== winner);
+  const spot =
+    (winner && freshPosition(winner)) ??
+    (loser && positionOf(loser)) ??
+    (winner && positionOf(winner)) ??
+    null;
+  await tx.update(gameBattles).set({ spoils: null }).where(eq(gameBattles.id, b.id));
+  // Nowhere known to leave them: they're lost.
+  return spot ? leaveItems(tx, b.gameId, b.spoils, spot) : null;
+}
+
+/** The winner is done looting. */
+export async function finishLooting(db: Database, battleId: number) {
+  return db.transaction(async (tx) => {
+    const [b] = await tx
+      .select()
+      .from(gameBattles)
+      .where(eq(gameBattles.id, battleId))
+      .for('update');
+    if (!b) return null;
+    await lockGame(tx, b.gameId);
+    return releaseSpoils(tx, b);
+  });
+}
+
+/** Leaves the loot of fights whose winner didn't finish in time. Returns the games touched. */
+export async function releaseExpiredSpoils(db: Database, now = new Date()) {
+  const expired = await db
+    .select()
+    .from(gameBattles)
+    .where(
+      and(
+        isNotNull(gameBattles.spoils),
+        lt(gameBattles.endedAt, new Date(now.getTime() - LOOT_WINDOW_MS)),
+      ),
+    );
+  for (const b of expired) await finishLooting(db, b.id);
+  return [...new Set(expired.map((b) => b.gameId))];
 }

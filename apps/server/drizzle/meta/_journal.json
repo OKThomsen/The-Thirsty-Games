@@ -50,6 +50,13 @@
       "when": 1797792381887,
       "tag": "0006_battles",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797793441134,
+      "tag": "0007_loot_caches_trades",
+      "breakpoints": true
     }
   ]
 }

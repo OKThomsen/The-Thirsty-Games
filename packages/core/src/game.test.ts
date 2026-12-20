@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ODENSE } from './geo.js';
 import {
+  afterTrade,
+  withoutAll,
   giveItem,
   hasRoomFor,
   LOOT_TABLE,
@@ -82,5 +84,19 @@ describe('penalties', () => {
     const stale = { ...outside, seenAt: new Date(now.getTime() - 11 * 60_000) };
     expect(duePenalties(stale, zone, [fog], {}, now)).toEqual([]);
     expect(duePenalties(null, zone, [fog], {}, now)).toEqual([]);
+  });
+});
+
+describe('trading', () => {
+  it('removes items as a multiset', () => {
+    expect(withoutAll(['bread', 'bread', 'knife'], ['bread', 'knife'])).toEqual(['bread']);
+    expect(withoutAll(['bread'], ['bread', 'bread'])).toBeNull();
+  });
+
+  it('checks what each side ends up with', () => {
+    expect(afterTrade(['knife', 'bread'], ['knife'], ['sword'])).toEqual(['bread', 'sword']);
+    expect(afterTrade(['knife'], ['bow'], [])).toBe('missing');
+    expect(afterTrade(['knife', 'axe'], [], ['sword'])).toBe('full');
+    expect(afterTrade(['knife', 'axe'], ['axe'], ['sword'])).toEqual(['knife', 'sword']);
   });
 });

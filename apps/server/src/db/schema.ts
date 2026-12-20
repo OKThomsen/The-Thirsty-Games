@@ -149,6 +149,7 @@ export const EVENT_KINDS = [
   'damage',
   'gamemaker',
   'battle',
+  'trade',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -245,8 +246,59 @@ export const gameBattles = pgTable(
     outcome: text('outcome', { enum: BATTLE_OUTCOMES }),
     /** The side that won (killed, or the one left standing when the other fled). */
     winner: text('winner', { enum: ['attacker', 'defender'] }),
+    /** The fallen's items, for the winner to loot; null once the rest has been left behind. */
+    spoils: jsonb('spoils').$type<string[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
   (t) => [index('game_battles_game').on(t.gameId)],
+);
+
+/**
+ * Items left on the ground away from a bar: dropped, or what the winner of a fight didn't take.
+ * Players see a cache only when they're close to it.
+ */
+export const gameCaches = pgTable(
+  'game_caches',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    items: jsonb('items').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('game_caches_game').on(t.gameId)],
+);
+
+export const TRADE_STATUSES = ['open', 'done', 'cancelled'] as const;
+
+/**
+ * A trade between two tributes: each puts items from their own inventory on the table. Any change
+ * clears both confirmations; it happens when both have confirmed.
+ */
+export const gameTrades = pgTable(
+  'game_trades',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    fromId: integer('from_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    toId: integer('to_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    fromItems: jsonb('from_items').$type<string[]>().notNull().default([]),
+    toItems: jsonb('to_items').$type<string[]>().notNull().default([]),
+    fromOk: boolean('from_ok').notNull().default(false),
+    toOk: boolean('to_ok').notNull().default(false),
+    status: text('status', { enum: TRADE_STATUSES }).notNull().default('open'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [index('game_trades_game').on(t.gameId)],
 );

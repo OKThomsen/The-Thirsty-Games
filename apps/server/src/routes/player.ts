@@ -1,29 +1,28 @@
-import { distanceM, itemByKey, slotOf, takeItem, validDice, withoutItem } from '@thirsty/core';
+import { itemByKey, slotOf, takeItem, validDice, withoutItem } from '@thirsty/core';
 import { and, asc, count, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { gameHotspots, tributes, users } from '../db/schema.js';
-import { act, challenge, myBattle, openBattleOf, type BattleAction } from '../games/battles.js';
+import { gameBattles, gameCaches, gameHotspots, tributes, users } from '../db/schema.js';
+import {
+  act,
+  challenge,
+  finishLooting,
+  myBattle,
+  openBattleOf,
+  type BattleAction,
+} from '../games/battles.js';
+import {
+  barCheck,
+  cachesNear,
+  freshPosition,
+  leaveItems,
+  lockGame,
+  nearCache,
+} from '../games/places.js';
+import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trades.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
-
-/** A position must be this fresh to count as being at a bar. */
-const AT_BAR_FRESH_MS = 2 * 60 * 1000;
-/** GPS inside bars is poor: allow up to this much of the reported inaccuracy on top of the radius. */
-const MAX_ACCURACY_ALLOWANCE_M = 30;
-
-type Tribute = typeof tributes.$inferSelect;
-type Hotspot = typeof gameHotspots.$inferSelect;
-
-/** Why a tribute doesn't count as being at this bar, or null if they do. */
-function barCheck(tribute: Tribute, hotspot: Hotspot): 'no_position' | 'not_at_bar' | null {
-  const position = positionOf(tribute);
-  if (!position || Date.now() - new Date(position.seenAt).getTime() > AT_BAR_FRESH_MS)
-    return 'no_position';
-  const allowance = Math.min(position.accuracyM ?? 0, MAX_ACCURACY_ALLOWANCE_M);
-  return distanceM(position, hotspot) <= hotspot.radiusM + allowance ? null : 'not_at_bar';
-}
 
 const itemBody = {
   type: 'object',
@@ -107,8 +106,11 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         news: await newsFor(db, game.id, tribute.id),
         // Names only, to pick an opponent: who is alive stays secret.
         tributes: others,
+        // Only the caches right around the player: the rest of the ground stays unknown.
+        caches: game.status === 'running' ? await cachesNear(db, game.id, tribute) : [],
       },
       battle: await myBattle(db, game.id, tribute),
+      trade: await myTrade(db, game.id, tribute.id),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -172,19 +174,25 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
   );
 
   /**
-   * Takes an item lying at a bar the tribute is at (by their last position). With no room, `swap`
-   * names a carried item of the same kind to leave at the bar in its place.
+   * Takes an item from a bar the tribute is at, a cache they're next to, or the fallen they just
+   * defeated. With no room, `swap` names a carried item of the same kind to leave there instead.
    */
-  app.post<{ Body: { hotspotId: number; item: string; swap?: string } }>(
+  app.post<{
+    Body: { hotspotId?: number; cacheId?: number; battleId?: number; item: string; swap?: string };
+  }>(
     '/me/take',
     {
       schema: {
         body: {
           type: 'object',
-          required: ['hotspotId', 'item'],
+          required: ['item'],
+          minProperties: 2,
+          maxProperties: 3,
           additionalProperties: false,
           properties: {
             hotspotId: { type: 'integer', minimum: 1 },
+            cacheId: { type: 'integer', minimum: 1 },
+            battleId: { type: 'integer', minimum: 1 },
             item: { type: 'string', minLength: 1, maxLength: 40 },
             swap: { type: 'string', minLength: 1, maxLength: 40 },
           },
@@ -195,30 +203,65 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       const row = await current(request.user!.id, reply);
       if (!row) return;
       const { game } = row;
-      const { hotspotId, item, swap } = request.body;
+      const { hotspotId, cacheId, battleId, item, swap } = request.body;
+      if ([hotspotId, cacheId, battleId].filter((id) => id !== undefined).length !== 1) {
+        return reply.code(400).send({ error: 'bad_request' });
+      }
       const result = await db.transaction(async (tx) => {
-        // Both locked, so two tributes can't grab the same item and nothing is lost to a race.
-        const [hotspot] = await tx
-          .select()
-          .from(gameHotspots)
-          .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, game.id)))
-          .for('update');
-        const [tribute] = await tx
-          .select()
-          .from(tributes)
-          .where(eq(tributes.id, row.tribute.id))
-          .for('update');
-        if (!hotspot || !tribute) return { error: 'not_found' } as const;
-        const where = barCheck(tribute, hotspot);
-        if (where) return { error: where } as const;
-        const stock = withoutItem(hotspot.stock, item);
-        if (!stock) return { error: 'gone' } as const;
+        // One at a time per game, so two tributes can't grab the same item.
+        await lockGame(tx, game.id);
+        const [tribute] = await tx.select().from(tributes).where(eq(tributes.id, row.tribute.id));
+        if (!tribute) return { error: 'not_found' } as const;
+
+        /** The pile to take from, and how to write it back. */
+        let pile: string[];
+        let save: (items: string[]) => Promise<unknown>;
+        if (hotspotId !== undefined) {
+          const [bar] = await tx
+            .select()
+            .from(gameHotspots)
+            .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, game.id)));
+          if (!bar) return { error: 'not_found' } as const;
+          const where = barCheck(tribute, bar);
+          if (where) return { error: where } as const;
+          pile = bar.stock;
+          save = (stock) =>
+            tx.update(gameHotspots).set({ stock }).where(eq(gameHotspots.id, bar.id));
+        } else if (cacheId !== undefined) {
+          const [cache] = await tx
+            .select()
+            .from(gameCaches)
+            .where(and(eq(gameCaches.id, cacheId), eq(gameCaches.gameId, game.id)));
+          if (!cache) return { error: 'gone' } as const;
+          const position = freshPosition(tribute);
+          if (!position) return { error: 'no_position' } as const;
+          if (!nearCache(position, cache)) return { error: 'too_far' } as const;
+          pile = cache.items;
+          // An emptied cache disappears.
+          save = (items) =>
+            items.length === 0
+              ? tx.delete(gameCaches).where(eq(gameCaches.id, cache.id))
+              : tx.update(gameCaches).set({ items }).where(eq(gameCaches.id, cache.id));
+        } else {
+          const [battle] = await tx
+            .select()
+            .from(gameBattles)
+            .where(and(eq(gameBattles.id, battleId!), eq(gameBattles.gameId, game.id)));
+          const mySide = battle?.attackerId === tribute.id ? 'attacker' : 'defender';
+          if (!battle?.spoils || battle.winner !== mySide) return { error: 'gone' } as const;
+          pile = battle.spoils;
+          save = (spoils) =>
+            tx
+              .update(gameBattles)
+              .set({ spoils: spoils.length > 0 ? spoils : null })
+              .where(eq(gameBattles.id, battle.id));
+        }
+
+        const rest = withoutItem(pile, item);
+        if (!rest) return { error: 'gone' } as const;
         const items = takeItem(tribute.items, item, swap);
         if (!items) return { error: swap ? 'bad_swap' : 'inventory_full' } as const;
-        await tx
-          .update(gameHotspots)
-          .set({ stock: swap ? [...stock, swap] : stock })
-          .where(eq(gameHotspots.id, hotspot.id));
+        await save(swap ? [...rest, swap] : rest);
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
         return { items };
       });
@@ -288,8 +331,9 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
   );
 
   /**
-   * Drops an item. At a bar it's left there for others to take; anywhere else it's gone.
-   * Returns where it went: the bar's name, or null.
+   * Drops an item where the tribute stands: at a bar it joins the bar's stock, elsewhere it's left
+   * in a cache on the ground (for a teammate, say). With no fresh position, or outside a running
+   * game, it's gone. Returns where it went.
    */
   app.post<{ Body: { item: string } }>(
     '/me/drop',
@@ -297,27 +341,26 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
     async (request, reply) => {
       const row = await current(request.user!.id, reply, { running: false });
       if (!row) return;
-      const { tribute, game } = row;
-      const items = withoutItem(tribute.items, request.body.item);
-      if (!items) return reply.code(400).send({ error: 'not_carried' });
-      const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
-      const bar =
-        game.status === 'running' ? bars.find((h) => barCheck(tribute, h) === null) : undefined;
-      await db.transaction(async (tx) => {
+      const { game } = row;
+      const result = await db.transaction(async (tx) => {
+        await lockGame(tx, game.id);
+        const [tribute] = await tx.select().from(tributes).where(eq(tributes.id, row.tribute.id));
+        const items = tribute && withoutItem(tribute.items, request.body.item);
+        if (!tribute || !items) return null;
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
-        if (bar) {
-          await tx
-            .update(gameHotspots)
-            .set({
-              stock: sql`${gameHotspots.stock} || ${JSON.stringify([request.body.item])}::jsonb`,
-            })
-            .where(eq(gameHotspots.id, bar.id));
-        }
+        const spot = game.status === 'running' ? freshPosition(tribute) : null;
+        return (spot && (await leaveItems(tx, game.id, [request.body.item], spot))) || {};
       });
+      if (!result) return reply.code(400).send({ error: 'not_carried' });
       hub.gameChanged(game.id);
-      return { leftAt: bar?.name ?? null, slot: slotOf(request.body.item) };
+      return {
+        leftAt: 'bar' in result ? result.bar : null,
+        cache: 'cache' in result,
+        slot: slotOf(request.body.item),
+      };
     },
   );
+
   /** Challenges another tribute to a battle. No distance check: they accept on their phone. */
   app.post<{ Body: { tributeId: number } }>(
     '/me/battle',
@@ -393,6 +436,96 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       if (typeof result === 'string') return reply.code(409).send({ error: result });
       hub.gameChanged(row.game.id);
       return reply.code(204).send();
+    },
+  );
+  /** The winner is done looting the fallen: the rest is left where the fight was. */
+  app.post('/me/battle/loot-done', async (request, reply) => {
+    const row = await current(request.user!.id, reply);
+    if (!row) return;
+    const battle = await myBattle(db, row.game.id, row.tribute);
+    if (!battle?.spoils) return reply.code(409).send({ error: 'gone' });
+    const where = await finishLooting(db, battle.id);
+    hub.gameChanged(row.game.id);
+    return {
+      leftAt: where && 'bar' in where ? where.bar : null,
+      cache: !!where && 'cache' in where,
+    };
+  });
+
+  /** Opens a trade with another tribute. */
+  app.post<{ Body: { tributeId: number } }>(
+    '/me/trade',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['tributeId'],
+          additionalProperties: false,
+          properties: { tributeId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const result = await proposeTrade(db, row.game.id, row.tribute.id, request.body.tributeId);
+      if (typeof result === 'string') return reply.code(409).send({ error: result });
+      hub.gameChanged(row.game.id);
+      return reply.code(201).send({ id: result.id });
+    },
+  );
+
+  const itemList = {
+    type: 'array',
+    maxItems: 6,
+    items: { type: 'string', minLength: 1, maxLength: 40 },
+  };
+
+  /** The player's move in their trade: put items on the table, confirm, or cancel. */
+  app.post<{
+    Body: {
+      action: 'offer' | 'confirm' | 'cancel';
+      items?: string[];
+      mine?: string[];
+      theirs?: string[];
+    };
+  }>(
+    '/me/trade/act',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['action'],
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: ['offer', 'confirm', 'cancel'] },
+            items: itemList,
+            mine: itemList,
+            theirs: itemList,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      // Cancelling works whatever happened; trading needs a living tribute in a running game.
+      const cancel = request.body.action === 'cancel';
+      const row = await current(request.user!.id, reply, { alive: !cancel, running: !cancel });
+      if (!row) return;
+      const { action, items, mine, theirs } = request.body;
+      let input: TradeAction;
+      if (action === 'offer') {
+        if (!items) return reply.code(400).send({ error: 'bad_request' });
+        input = { kind: 'offer', items };
+      } else if (action === 'confirm') {
+        if (!mine || !theirs) return reply.code(400).send({ error: 'bad_request' });
+        input = { kind: 'confirm', mine, theirs };
+      } else {
+        input = { kind: 'cancel' };
+      }
+      const result = await tradeAct(db, row.tribute.id, input);
+      if (typeof result === 'string') return reply.code(409).send({ error: result });
+      hub.gameChanged(row.game.id);
+      return { status: result.status };
     },
   );
 };
