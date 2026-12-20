@@ -25,6 +25,7 @@ import {
 } from '../components/GameMap';
 import { LootPile } from '../components/BarLoot';
 import { PlaceCard } from '../components/PlaceCard';
+import { pump } from '../fightUploads';
 import { StartTrade, TradePanel, type TradeInput } from '../components/Trade';
 import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
 import { HpBar } from '../components/HpBar';
@@ -142,6 +143,8 @@ function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
 }
 
 export function PlayerPage({ name }: { name: string }) {
+  // Filmed fights still waiting to be sent from this phone.
+  useEffect(() => void pump(), []);
   const logout = useLogout();
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['me', 'game'], queryFn: () => api<MyGame>('/me/game') });

@@ -79,6 +79,16 @@ the game runs, **💥 Explode** blows a place up: everyone standing there (fresh
 chosen HP, its items are destroyed and it becomes "Ruin of …", a place that no longer holds
 anything. Deaths stay secret until the fallen are announced.
 
+## Filming fights
+
+In a battle, **🎥 Film the fight** films with the phone's camera while the battle screen stays in
+use (one phone can film and tap in the dice). The video goes up in chunks of a few seconds while
+recording; chunks are kept on the phone until the server has them, so a dropped connection or a
+reload loses nothing. Filming stops a few seconds after the fight ends. The server joins the
+chunks and converts them to MP4 with ffmpeg (in the Docker image). The gamemaster gets a banner
+on the game page when a video is ready, can watch it there, and **📺 Play on /live** plays it
+over everything on /live, once, with sound. Keep the screen on: a locked phone stops filming.
+
 ## Photos and videos on /live
 
 Players can send a photo or a video (up to 500 MB, no transcoding: MP4/H.264 plays everywhere,

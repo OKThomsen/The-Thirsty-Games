@@ -47,6 +47,28 @@ function useEventToPlay(event: FallenEvent | null | undefined) {
   return { playing, done: () => setPlaying(null) };
 }
 
+/**
+ * The battle video the gamemaster puts on /live: each new pick plays once. One already picked
+ * when the page opens plays only if it was picked in the last couple of minutes.
+ */
+function useLiveVideo(pick: { id: number; at: string } | null | undefined) {
+  const handled = useRef<string | null>(null);
+  const [playing, setPlaying] = useState<number | null>(null);
+  useEffect(() => {
+    if (pick === undefined) return;
+    if (handled.current === null) {
+      handled.current = pick?.at ?? '';
+      if (pick && Date.now() - Date.parse(pick.at) < REPLAY_RECENT_MS) setPlaying(pick.id);
+      return;
+    }
+    if (pick && pick.at !== handled.current) {
+      handled.current = pick.at;
+      setPlaying(pick.id);
+    }
+  }, [pick]);
+  return { playing, done: () => setPlaying(null) };
+}
+
 /** Re-renders every 30 s, so "seen X ago" and faded markers stay true. */
 function useTick() {
   const [, setNow] = useState(Date.now());
@@ -61,6 +83,13 @@ function useTick() {
  * included (deaths not announced yet are marked), and the photos and videos coming in from the
  * bars. Plays "the fallen" when it's announced.
  */
+/** "A vs B" for a battle video. */
+function featureCaption(game: GameState, videoId: number) {
+  const video = game.battleVideos.find((v) => v.id === videoId);
+  const battle = game.battles.find((b) => b.id === video?.battleId);
+  return battle ? `${battle.attacker.name} vs ${battle.defender.name}` : 'Battle';
+}
+
 export function LivePage() {
   const session = useSession();
   const isGm = session?.role === 'gamemaster';
@@ -72,6 +101,9 @@ export function LivePage() {
   const [showPositions, setShowPositions] = useState(true);
   useTick();
   const liveZone = useLiveZone(live.data?.game?.zone, live.data?.game?.zoneShrink);
+  const battleVideo = useLiveVideo(
+    live.data === undefined ? undefined : (live.data.game?.liveVideo ?? null),
+  );
   const { playing, done } = useEventToPlay(
     live.data === undefined ? undefined : (live.data.game?.latestFallen ?? null),
   );
@@ -165,7 +197,15 @@ export function LivePage() {
         </aside>
       </div>
       <LiveStrip items={media} />
-      <LiveShowcase items={media} />
+      <LiveShowcase
+        items={media}
+        feature={
+          battleVideo.playing === null
+            ? null
+            : { id: battleVideo.playing, caption: featureCaption(game, battleVideo.playing) }
+        }
+        onFeatureDone={battleVideo.done}
+      />
     </main>
   );
 }

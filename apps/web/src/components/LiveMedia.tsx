@@ -21,7 +21,16 @@ const PLAYS_WITH_SOUND = 2;
  * several came in meanwhile, each gets its turn, oldest first. With nothing new, a video keeps
  * looping (sound for the first PLAYS_WITH_SOUND plays, then muted) and a photo stays.
  */
-export function LiveShowcase({ items }: { items: LiveMediaItem[] }) {
+export function LiveShowcase({
+  items,
+  feature,
+  onFeatureDone,
+}: {
+  items: LiveMediaItem[];
+  /** A battle video the gamemaster put on: it plays over everything, once, with sound. */
+  feature?: { id: number; caption: string } | null;
+  onFeatureDone?: () => void;
+}) {
   const [shown, setShown] = useState<{
     id: number;
     since: number;
@@ -31,6 +40,7 @@ export function LiveShowcase({ items }: { items: LiveMediaItem[] }) {
   const [now, setNow] = useState(() => Date.now());
   const [soundBlocked, setSoundBlocked] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
+  const featureVideo = useRef<HTMLVideoElement>(null);
 
   const current = items.find((i) => i.id === shown?.id);
   // The next to show: the oldest one newer than what's showing (items come newest first).
@@ -67,6 +77,23 @@ export function LiveShowcase({ items }: { items: LiveMediaItem[] }) {
     });
   }, [current?.id]);
 
+  // A battle video on top: pause what's underneath, and pick it up again afterwards.
+  useEffect(() => {
+    const under = video.current;
+    const v = featureVideo.current;
+    if (!feature || !v) {
+      if (under && current && isVideo(current.type)) void under.play().catch(() => undefined);
+      return;
+    }
+    under?.pause();
+    v.muted = false;
+    v.play().catch(() => {
+      setSoundBlocked(true);
+      v.muted = true;
+      void v.play();
+    });
+  }, [feature?.id]);
+
   const ended = () => {
     const plays = (shown?.plays ?? 0) + 1;
     setShown((s) => s && { ...s, plays });
@@ -81,6 +108,11 @@ export function LiveShowcase({ items }: { items: LiveMediaItem[] }) {
 
   const allowSound = () => {
     setSoundBlocked(false);
+    if (feature && featureVideo.current) {
+      featureVideo.current.muted = false;
+      void featureVideo.current.play();
+      return;
+    }
     const v = video.current;
     if (v && (shown?.plays ?? 0) < PLAYS_WITH_SOUND) {
       v.muted = false;
@@ -88,15 +120,36 @@ export function LiveShowcase({ items }: { items: LiveMediaItem[] }) {
     }
   };
 
+  const overlay = feature && (
+    <div className="live-feature">
+      <video
+        key={feature.id}
+        ref={featureVideo}
+        src={`/api/battle-videos/${feature.id}`}
+        playsInline
+        onEnded={onFeatureDone}
+        onError={onFeatureDone}
+      />
+      <div className="live-caption big">⚔ {feature.caption}</div>
+      {soundBlocked && (
+        <button className="live-sound" onClick={allowSound}>
+          🔊 Click for sound
+        </button>
+      )}
+    </div>
+  );
+
   if (!current) {
     return (
       <section className="live-showcase empty">
         <p className="muted">Photos and videos from the bars show up here.</p>
+        {overlay}
       </section>
     );
   }
   return (
     <section className="live-showcase">
+      {overlay}
       {isVideo(current.type) ? (
         <video
           key={current.id}

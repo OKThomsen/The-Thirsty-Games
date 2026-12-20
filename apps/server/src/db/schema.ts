@@ -108,6 +108,8 @@ export const games = pgTable('games', {
   testMode: boolean('test_mode').notNull().default(false),
   /** The recap video shown on the game's public page. */
   recap: jsonb('recap').$type<RecapVideo>(),
+  /** The battle video the gamemaster put on /live, and when (a newer pick plays again). */
+  liveVideo: jsonb('live_video').$type<{ id: number; at: string }>(),
 });
 
 /** A game's bars, copied from the arena, with the items lying there. */
@@ -367,4 +369,39 @@ export const gamePhotos = pgTable(
     index('game_photos_game').on(t.gameId),
     index('game_photos_place_tribute').on(t.hotspotId, t.tributeId),
   ],
+);
+
+/**
+ * A fight filmed on a fighter's phone: uploaded in chunks while recording, joined and converted to
+ * MP4 when done. Files live in PHOTOS_DIR/battles.
+ */
+export const battleVideos = pgTable(
+  'battle_videos',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    battleId: integer('battle_id')
+      .notNull()
+      .references(() => gameBattles.id, { onDelete: 'cascade' }),
+    /** Who filmed it. */
+    tributeId: integer('tribute_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['recording', 'processing', 'ready'] })
+      .notNull()
+      .default('recording'),
+    /** What the phone recorded (video/webm on Android, video/mp4 on iPhones). */
+    sourceType: text('source_type').notNull(),
+    /** Chunks received so far. */
+    chunks: integer('chunks').notNull().default(0),
+    /** The finished file and its type (video/mp4 once converted). */
+    file: text('file'),
+    type: text('type'),
+    size: integer('size'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [index('battle_videos_game').on(t.gameId)],
 );

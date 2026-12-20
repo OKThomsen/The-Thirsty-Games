@@ -94,6 +94,18 @@ export interface GameState {
   battles: GmBattle[];
   /** Photos from points of interest, newest first. */
   photos: { id: number; hotspotId: number; tributeId: number; type: string; createdAt: string }[];
+  /** Fights filmed on phones, newest first. */
+  battleVideos: {
+    id: number;
+    battleId: number;
+    tributeId: number;
+    status: 'recording' | 'processing' | 'ready';
+    type: string | null;
+    createdAt: string;
+    readyAt: string | null;
+  }[];
+  /** The battle video put on /live, and when. */
+  liveVideo: { id: number; at: string } | null;
   trades: GmTrade[];
   caches: (Cache & { createdAt: string })[];
 }

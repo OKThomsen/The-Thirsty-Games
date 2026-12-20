@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { BattleFighter, BattleLogEntry, MyBattle, Side } from '../types';
 import { LootPile } from './BarLoot';
+import { FightCamera } from './FightCamera';
 import { HpBar } from './HpBar';
 
 const clock = (iso: string) =>
@@ -308,13 +309,9 @@ export function BattleScreen({
 
   return (
     <div className="battle-screen">
+      <FightCamera fighting={battle.status !== 'ended'} />
       {error && <p className="error">{error}</p>}
       <div className="battle-body">{body}</div>
-      {battle.status !== 'ended' && (
-        <p className="muted small">
-          🎥 Film the fight! Uploading videos to the Gamemakers is coming soon.
-        </p>
-      )}
       <BattleLog log={battle.log} name={name} />
     </div>
   );

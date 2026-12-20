@@ -3,8 +3,9 @@ import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { arenas, gamePhotos, games, tributes, users } from '../db/schema.js';
+import { battleVideos, arenas, gamePhotos, games, tributes, users } from '../db/schema.js';
 import { buildRecap } from '../games/recap.js';
+import { battlesDir } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
 import { contentType, mediaName, removeMedia, saveUpload, sendMedia } from '../media.js';
 import { idParams } from './schemas.js';
@@ -143,6 +144,36 @@ export const publicRoutes: FastifyPluginAsync<{
         reply,
         join(photosDir, row.photo.file),
         row.photo.type,
+        isPublic ? 'public, max-age=86400' : 'private, max-age=3600',
+      );
+    },
+  );
+};
+
+/** A filmed battle: the gamemaster, whoever filmed it, or anyone once the game is over. */
+export const battleVideoRoutes: FastifyPluginAsync<{ db: Database; photosDir: string }> = async (
+  app,
+  { db, photosDir },
+) => {
+  app.get<{ Params: { id: number } }>(
+    '/battle-videos/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .select({ video: battleVideos, game: games, userId: tributes.userId })
+        .from(battleVideos)
+        .innerJoin(games, eq(games.id, battleVideos.gameId))
+        .innerJoin(tributes, eq(tributes.id, battleVideos.tributeId))
+        .where(eq(battleVideos.id, request.params.id));
+      if (!row?.video.file || !row.video.type) return reply.code(404).send({ error: 'not_found' });
+      const isPublic = row.game.status === 'finished' && !row.game.testMode;
+      const allowed = isPublic || request.gamemaster !== null || request.user?.id === row.userId;
+      if (!allowed) return reply.code(404).send({ error: 'not_found' });
+      return sendMedia(
+        request,
+        reply,
+        join(battlesDir(photosDir), row.video.file),
+        row.video.type,
         isPublic ? 'public, max-age=86400' : 'private, max-age=3600',
       );
     },

@@ -8,10 +8,19 @@ import {
   gameCaches,
   gameHotspots,
   gamePhotos,
+  battleVideos,
   tributes,
   users,
 } from '../db/schema.js';
 import { contentType, mediaName, saveUpload } from '../media.js';
+import {
+  allChunksThere,
+  chunksDir,
+  MAX_CHUNK_BYTES,
+  MAX_CHUNKS,
+  queueProcessing,
+  RECORDING_TYPES,
+} from '../games/battleVideos.js';
 import { photoNeededAt, photosNeeded } from '../games/photos.js';
 import {
   act,
@@ -407,6 +416,121 @@ export const playerRoutes: FastifyPluginAsync<{
         .returning({ id: gamePhotos.id });
       hub.gameChanged(game.id);
       return { id: photo!.id };
+    },
+  );
+
+  /** Starts filming the player's open battle: chunks follow while recording. */
+  app.post<{ Body: { type: string } }>(
+    '/me/battle/videos',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          properties: { type: { type: 'string', maxLength: 100 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await currentTributeOf(db, request.user!.id);
+      if (!row) return reply.code(409).send({ error: 'no_game' });
+      const battle = await openBattleOf(db, row.tribute.id);
+      if (!battle) return reply.code(409).send({ error: 'no_battle' });
+      // "video/webm;codecs=vp8,opus" → video/webm
+      const sourceType = request.body.type.split(';')[0]!.trim().toLowerCase();
+      if (!RECORDING_TYPES[sourceType]) return reply.code(415).send({ error: 'unsupported_video' });
+      const [video] = await db
+        .insert(battleVideos)
+        .values({ gameId: row.game.id, battleId: battle.id, tributeId: row.tribute.id, sourceType })
+        .returning({ id: battleVideos.id });
+      return reply.code(201).send({ id: video!.id });
+    },
+  );
+
+  /** The player's own recording, while it's still coming in. */
+  async function ownRecording(userId: number, videoId: number) {
+    const [row] = await db
+      .select({ video: battleVideos })
+      .from(battleVideos)
+      .innerJoin(tributes, eq(tributes.id, battleVideos.tributeId))
+      .where(and(eq(battleVideos.id, videoId), eq(tributes.userId, userId)));
+    return row?.video ?? null;
+  }
+
+  /**
+   * One chunk of a recording (the raw bytes as the body). Sending the same chunk again replaces
+   * it, so a retry after a dropped connection is harmless. Works after the battle (or game) ended.
+   */
+  app.put<{ Params: { id: number; index: number } }>(
+    '/me/battle-videos/:id/chunks/:index',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'index'],
+          properties: {
+            id: { type: 'integer', minimum: 1 },
+            index: { type: 'integer', minimum: 0, maximum: MAX_CHUNKS - 1 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const video = await ownRecording(request.user!.id, request.params.id);
+      if (!video) return reply.code(404).send({ error: 'not_found' });
+      if (video.status !== 'recording') return reply.code(409).send({ error: 'finished' });
+      const { index } = request.params;
+      const size = await saveUpload(
+        request.raw,
+        chunksDir(photosDir, video.id),
+        String(index),
+        MAX_CHUNK_BYTES,
+      );
+      if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
+      if (size === 'empty') return reply.code(400).send({ error: 'empty' });
+      await db
+        .update(battleVideos)
+        .set({ chunks: sql`greatest(${battleVideos.chunks}, ${index + 1})` })
+        .where(eq(battleVideos.id, video.id));
+      return reply.code(204).send();
+    },
+  );
+
+  /** The recording is complete with `chunks` chunks: join and convert it. */
+  app.post<{ Params: { id: number }; Body: { chunks: number } }>(
+    '/me/battle-videos/:id/finish',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'integer', minimum: 1 } },
+        },
+        body: {
+          type: 'object',
+          required: ['chunks'],
+          additionalProperties: false,
+          properties: { chunks: { type: 'integer', minimum: 1, maximum: MAX_CHUNKS } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const video = await ownRecording(request.user!.id, request.params.id);
+      if (!video) return reply.code(404).send({ error: 'not_found' });
+      // Finished already: a retried finish is fine.
+      if (video.status !== 'recording') return reply.code(204).send();
+      const { chunks } = request.body;
+      if (!(await allChunksThere(photosDir, video.id, chunks))) {
+        return reply.code(409).send({ error: 'missing_chunks' });
+      }
+      await db
+        .update(battleVideos)
+        .set({ status: 'processing', chunks })
+        .where(eq(battleVideos.id, video.id));
+      queueProcessing(db, hub, photosDir, video.id, request.log);
+      hub.gameChanged(video.gameId);
+      return reply.code(204).send();
     },
   );
 

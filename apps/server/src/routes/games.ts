@@ -26,6 +26,7 @@ import type { Database } from '../db/client.js';
 import {
   arenas,
   gamePhotos,
+  battleVideos,
   gameBattles,
   gameEvents,
   gameHazards,
@@ -39,6 +40,7 @@ import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
 import { bumpStats, trackMovement } from '../games/stats.js';
 import { atBar, freshPosition, lockGame } from '../games/places.js';
+import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams, latLngSchema } from './schemas.js';
 
@@ -182,6 +184,7 @@ export const gameRoutes: FastifyPluginAsync<{
         .select({ file: gamePhotos.file })
         .from(gamePhotos)
         .where(eq(gamePhotos.gameId, request.params.id));
+      await removeBattleVideoFiles(db, photosDir, eq(battleVideos.gameId, request.params.id));
       const [row] = await db
         .delete(games)
         .where(eq(games.id, request.params.id))
@@ -241,6 +244,11 @@ export const gameRoutes: FastifyPluginAsync<{
         .select({ file: gamePhotos.file })
         .from(gamePhotos)
         .where(eq(gamePhotos.tributeId, request.params.tributeId));
+      await removeBattleVideoFiles(
+        db,
+        photosDir,
+        eq(battleVideos.tributeId, request.params.tributeId),
+      );
       const [row] = await db
         .delete(tributes)
         .where(
@@ -871,6 +879,41 @@ export const gameRoutes: FastifyPluginAsync<{
       if ('error' in result) return reply.code(result.code).send({ error: result.error });
       hub.gameChanged(gameId);
       return { hit: result.hit, killed: result.killed };
+    },
+  );
+
+  /** Puts a finished battle video on /live (it plays there once, with sound). */
+  app.post<{ Params: { id: number }; Body: { videoId: number } }>(
+    '/games/:id/live-video',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['videoId'],
+          additionalProperties: false,
+          properties: { videoId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [video] = await db
+        .select({ id: battleVideos.id, status: battleVideos.status })
+        .from(battleVideos)
+        .where(
+          and(
+            eq(battleVideos.id, request.body.videoId),
+            eq(battleVideos.gameId, request.params.id),
+          ),
+        );
+      if (!video) return reply.code(404).send({ error: 'not_found' });
+      if (video.status !== 'ready') return reply.code(409).send({ error: 'not_ready' });
+      await db
+        .update(games)
+        .set({ liveVideo: { id: video.id, at: new Date().toISOString() } })
+        .where(eq(games.id, request.params.id));
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
     },
   );
 

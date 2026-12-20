@@ -15,6 +15,8 @@ RUN npm run build -w @thirsty/core \
  && npm run build -w @thirsty/web
 
 FROM node:24-alpine AS runtime
+# ffmpeg converts filmed battles to MP4.
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production \
     PORT=3000 \
     WEB_DIST=/app/apps/web/dist \

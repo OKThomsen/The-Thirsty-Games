@@ -85,6 +85,13 @@
       "when": 1797802789548,
       "tag": "0011_ruins",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797806601273,
+      "tag": "0012_battle_videos",
+      "breakpoints": true
     }
   ]
 }

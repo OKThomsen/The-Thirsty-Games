@@ -19,6 +19,7 @@ import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone'
 import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
+import { BattleVideos, NewBattleVideos } from './BattleVideos';
 import { RecapTool } from './RecapTool';
 import { PlacesTool, type Adding } from './PlacesTool';
 import { TributeEditor } from './TributeEditor';
@@ -84,6 +85,7 @@ export function GamePage() {
     <main className="editor">
       <aside className="editor-side">
         <h1 className="no-margin">{state.name}</h1>
+        <NewBattleVideos state={state} act={action.mutate} />
         <p>
           <span className={`badge status-${state.status}`}>{state.status}</span>{' '}
           <span className="muted">
@@ -448,6 +450,7 @@ export function GamePage() {
             ))}
           </ul>
         )}
+        <BattleVideos state={state} act={action.mutate} />
         <h3>Battles</h3>
         <BattleList
           battles={state.battles}

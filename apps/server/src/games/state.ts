@@ -4,6 +4,7 @@ import type { Database } from '../db/client.js';
 import {
   gameCaches,
   gamePhotos,
+  battleVideos,
   gameEvents,
   gameHazards,
   gameHotspots,
@@ -110,6 +111,26 @@ export async function gameState(db: Database, gameId: number) {
         .where(eq(gamePhotos.gameId, gameId))
         .orderBy(desc(gamePhotos.createdAt))
     ).map((p) => ({ ...p, createdAt: p.createdAt.toISOString() })),
+    battleVideos: (
+      await db
+        .select({
+          id: battleVideos.id,
+          battleId: battleVideos.battleId,
+          tributeId: battleVideos.tributeId,
+          status: battleVideos.status,
+          type: battleVideos.type,
+          createdAt: battleVideos.createdAt,
+          readyAt: battleVideos.readyAt,
+        })
+        .from(battleVideos)
+        .where(eq(battleVideos.gameId, gameId))
+        .orderBy(desc(battleVideos.id))
+    ).map((v) => ({
+      ...v,
+      createdAt: v.createdAt.toISOString(),
+      readyAt: v.readyAt?.toISOString() ?? null,
+    })),
+    liveVideo: game.liveVideo,
     trades: await tradesOf(db, gameId),
     caches: (await db.select().from(gameCaches).where(eq(gameCaches.gameId, gameId))).map(
       ({ gameId: _, createdAt, ...c }) => ({ ...c, createdAt: createdAt.toISOString() }),
