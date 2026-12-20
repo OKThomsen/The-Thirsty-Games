@@ -15,6 +15,7 @@ import {
 } from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
+import { BattleList } from '../components/BattleList';
 import { News } from '../components/News';
 import { itemIcon, itemName } from '../format';
 import type { FallenEvent, GameState } from '../types';
@@ -137,6 +138,12 @@ export function LivePage() {
             </li>
           ))}
         </ul>
+        {game.battles.some((x) => x.status !== 'ended') && (
+          <div className="live-battles">
+            <h3>⚔ Battles</h3>
+            <BattleList battles={game.battles} finished={0} />
+          </div>
+        )}
         <div className="live-news">
           <h3>News</h3>
           <News news={publicNews} limit={6} />

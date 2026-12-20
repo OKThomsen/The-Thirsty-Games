@@ -15,6 +15,7 @@ import {
   Zone,
 } from '../../components/GameMap';
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
+import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
 import { useServerConfig } from '../../config';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
@@ -379,6 +380,11 @@ export function GamePage() {
             🧪 Move tributes (drag their markers on the map)
           </label>
         )}
+        <h3>Battles</h3>
+        <BattleList
+          battles={state.battles}
+          onStop={(id) => action.mutate({ path: `/battles/${id}/stop` })}
+        />
         <h3>News</h3>
         <News
           news={state.news}

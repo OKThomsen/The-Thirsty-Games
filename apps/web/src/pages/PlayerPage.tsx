@@ -16,6 +16,7 @@ import {
 } from '../components/GameMap';
 import { useServerConfig } from '../config';
 import { BarLoot } from '../components/BarLoot';
+import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
 import { HpBar } from '../components/HpBar';
 import { Inventory } from '../components/Inventory';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
@@ -123,7 +124,8 @@ function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
     if (gameId !== undefined && localStorage.getItem(key) === null) setSeen(newest);
   }, [gameId, key, newest, setSeen]);
   return {
-    unseen: news.filter((e) => e.id > seen).slice(0, 3),
+    // Battle results are shown on the battle screen already.
+    unseen: news.filter((e) => e.id > seen && e.kind !== 'battle').slice(0, 3),
     seen,
     dismiss: () => setSeen(newest),
   };
@@ -142,6 +144,21 @@ export function PlayerPage({ name }: { name: string }) {
   const news = useUnseenNews(game?.id, game?.news ?? []);
   const liveZone = useLiveZone(game?.zone, game?.zoneShrink);
   const [notice, setNotice] = useState<string | null>(null);
+  const [seenBattle, setSeenBattle] = useStoredNumber(`thirsty:seen-battle:${game?.id}`);
+  const battle = data?.battle ?? null;
+  const fight = useMutation({
+    mutationFn: (input: BattleInput | { tributeId: number }) =>
+      'tributeId' in input
+        ? api('/me/battle', { method: 'POST', body: input })
+        : api('/me/battle/act', { method: 'POST', body: input }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] }),
+  });
+  const fightError =
+    fight.error instanceof ApiError
+      ? (fight.error.code && errorText[fight.error.code]) || 'Something went wrong.'
+      : fight.error
+        ? 'Something went wrong.'
+        : null;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
   const act = useMutation({
@@ -199,6 +216,19 @@ export function PlayerPage({ name }: { name: string }) {
 
   return (
     <main className="player">
+      {battle && (battle.status !== 'ended' || battle.id > seenBattle) && (
+        <BattleScreen
+          battle={battle}
+          me={{ name, hp: me.hp, maxHp: me.maxHp, items: me.items }}
+          busy={fight.isPending}
+          error={fightError}
+          onAct={(input) => fight.mutate(input)}
+          onClose={() => {
+            setSeenBattle(battle.id);
+            fight.reset();
+          }}
+        />
+      )}
       {fallen.unseen && <FallenOverlay event={fallen.unseen} onDone={fallen.markSeen} />}
       {news.unseen.length > 0 && (
         <div className="toasts">
@@ -288,6 +318,17 @@ export function PlayerPage({ name }: { name: string }) {
         ))}
       {actError && <p className="error">{actError}</p>}
       {notice && !actError && <p className="notice">{notice}</p>}
+
+      {running && me.alive && !(battle && battle.status !== 'ended') && (
+        <>
+          {fightError && <p className="error">{fightError}</p>}
+          <ChallengeCard
+            tributes={game.tributes}
+            busy={fight.isPending}
+            onChallenge={(tributeId) => fight.mutate({ tributeId })}
+          />
+        </>
+      )}
 
       {me.alive && atBar && (
         <BarLoot

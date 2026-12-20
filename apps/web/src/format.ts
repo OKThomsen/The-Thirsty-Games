@@ -1,4 +1,4 @@
-import { itemByKey } from '@thirsty/core';
+import { describeHit, itemByKey } from '@thirsty/core';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -17,11 +17,21 @@ export function describeItem(key: string): string {
   const item = itemByKey(key);
   if (!item) return '';
   return item.kind === 'weapon'
-    ? `${item.damage} damage · speed ${item.speed} · hits on: ${item.hitRule}`
+    ? `${item.damage} damage · speed ${item.speed} · hits on ${describeHit(item.hit)}`
     : item.description;
 }
 
 export const errorText: Record<string, string> = {
+  busy: 'Finish your current battle first.',
+  not_available: 'That tribute can’t fight right now.',
+  yourself: 'You can’t fight yourself.',
+  no_battle: 'That battle is over.',
+  not_your_turn: 'It’s not your turn.',
+  wrong_phase: 'The battle has moved on. Try again.',
+  not_carried: 'You don’t carry that weapon any more.',
+  stale: 'That roll was already entered.',
+  bad_dice: 'Pick both dice.',
+  in_battle: 'No time for that mid-fight!',
   invalid_credentials: 'Wrong username or password.',
   too_many_attempts: 'Too many attempts. Wait a few minutes.',
   username_taken: 'That username is taken.',

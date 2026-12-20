@@ -27,7 +27,7 @@ export type GameStatus = 'setup' | 'running' | 'finished';
  */
 export interface GameEvent {
   id: number;
-  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage' | 'gamemaker';
+  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage' | 'gamemaker' | 'battle';
   tributeId: number | null;
   message: string | null;
   fallen: string[];
@@ -70,6 +70,8 @@ export interface GameState {
   latestFallen: FallenEvent | null;
   /** Newest first, private ones included. */
   news: GameEvent[];
+  /** Newest first: open battles and the last ones that ended. */
+  battles: GmBattle[];
 }
 
 export interface GameSummary {
@@ -121,7 +123,11 @@ export interface MyGame {
     latestFallen: FallenEvent | null;
     /** Newest first: public news and the player's own. */
     news: GameEvent[];
+    /** The other tributes, to pick an opponent (alive or not is secret). */
+    tributes: { id: number; name: string }[];
   } | null;
+  /** The player's open battle, or one that ended in the last few minutes. */
+  battle?: MyBattle | null;
   me?: {
     id: number;
     hp: number;
@@ -131,4 +137,45 @@ export interface MyGame {
     pendingItem: string | null;
     position: Position | null;
   };
+}
+
+export type Side = 'attacker' | 'defender';
+
+export interface BattleLogEntry {
+  at: string;
+  round: number;
+  side: Side;
+  kind: 'hit' | 'miss' | 'flee' | 'fled';
+  dice: [number, number];
+  weapon?: string;
+  damage?: number;
+  hp?: number;
+}
+
+interface BattleBase {
+  id: number;
+  status: 'pending' | 'active' | 'ended';
+  round: number;
+  /** Whose strike it is; null while both pick a weapon. */
+  turn: Side | null;
+  /** A side that spent this round's strike on a failed escape. */
+  forfeit: Side | null;
+  log: BattleLogEntry[];
+  outcome: 'killed' | 'fled' | 'cancelled' | 'stopped' | null;
+  winner: Side | null;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+/** A player's own battle. */
+export interface MyBattle extends BattleBase {
+  side: Side;
+  myWeapon: string | null;
+  opponent: { name: string; hp: number; maxHp: number; weapon: string | null; ready: boolean };
+}
+
+/** A battle as the gamemaster and /live see it. */
+export interface GmBattle extends BattleBase {
+  attacker: { id: number; name: string; weapon: string | null };
+  defender: { id: number; name: string; weapon: string | null };
 }
