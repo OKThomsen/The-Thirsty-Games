@@ -417,7 +417,7 @@ export function PlayerPage({ name }: { name: string }) {
       {me.alive && atBar && (
         <PlaceCard
           place={atBar}
-          photoId={data.photos?.find((ph) => ph.hotspotId === atBar.id)?.id ?? null}
+          last={data.photos?.find((ph) => ph.hotspotId === atBar.id) ?? null}
           needed={data.photoNeeded?.includes(atBar.id) ?? false}
           items={me.items}
           busy={act.isPending}

@@ -5,6 +5,7 @@ import { errorText } from '../format';
 import type { GameHotspot } from '../types';
 import { LootPile } from './BarLoot';
 import { ItemTile } from './Inventory';
+import { MediaPreview } from './Media';
 
 /** Photos are shrunk on the phone to this many pixels on the long side before uploading. */
 const MAX_SIDE = 1600;
@@ -30,17 +31,41 @@ async function shrink(file: File): Promise<Blob> {
  * At a bar or point of interest: take the photo it asks for (a drink in hand at bars), which
  * unlocks the items lying here. Nothing checks the picture.
  */
+/** Sends a photo or video with upload progress (videos can be large). Resolves to an error code. */
+function send(
+  hotspotId: number,
+  file: Blob,
+  onProgress: (fraction: number) => void,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/me/photos/${hotspotId}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'image/jpeg');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      if (xhr.status < 400) return resolve(null);
+      try {
+        resolve((JSON.parse(xhr.responseText) as { error?: string }).error ?? 'failed');
+      } catch {
+        resolve('failed');
+      }
+    };
+    xhr.onerror = () => resolve('network');
+    xhr.send(file);
+  });
+}
+
 export function PlaceCard({
   place,
-  photoId,
+  last,
   needed,
   items,
   busy,
   onTake,
 }: {
   place: GameHotspot;
-  /** The player's latest photo here. */
-  photoId: number | null;
+  /** The player's latest photo or video here. */
+  last: { id: number; type: string } | null;
   /** Whether a (new) photo must be taken before the items open. */
   needed: boolean;
   items: string[];
@@ -48,53 +73,59 @@ export function PlaceCard({
   onTake: (item: string, swap?: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const input = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const uploading = progress !== null;
 
   const upload = async (file: File) => {
-    setUploading(true);
+    setProgress(0);
     setError(null);
-    try {
-      const photo = await shrink(file);
-      const response = await fetch(`/api/me/photos/${place.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': photo.type || 'image/jpeg' },
-        body: photo,
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { error?: string };
-        setError((body.error && errorText[body.error]) || 'The photo did not upload. Try again.');
-      }
-      await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
-    } catch {
-      setError('The photo did not upload. Check your connection and try again.');
-    } finally {
-      setUploading(false);
-    }
+    // Photos are shrunk on the phone; videos go as recorded.
+    const body = file.type.startsWith('video/') ? file : await shrink(file);
+    const failed = await send(place.id, body, setProgress);
+    if (failed === 'too_large') setError('That video is too long. Keep it under a few minutes.');
+    else if (failed === 'network')
+      setError('It did not upload. Check your connection and try again.');
+    else if (failed) setError(errorText[failed] ?? 'It did not upload. Try again.');
+    await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+    setProgress(null);
   };
 
+  const picker = (ref: React.RefObject<HTMLInputElement | null>, accept: string) => (
+    <input
+      ref={ref}
+      type="file"
+      accept={accept}
+      capture="environment"
+      hidden
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        if (file) void upload(file);
+        e.target.value = '';
+      }}
+    />
+  );
   const camera = (
     <>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void upload(file);
-          e.target.value = '';
-        }}
-      />
-      <button
-        className={needed ? 'primary' : 'small'}
-        disabled={uploading}
-        onClick={() => input.current?.click()}
-      >
-        {uploading ? 'Uploading…' : needed ? '📸 Take the photo' : '📸 Another photo'}
-      </button>
+      {picker(photoInput, 'image/*')}
+      {picker(videoInput, 'video/*')}
+      {uploading ? (
+        <span className="small">Uploading… {Math.round((progress ?? 0) * 100)}%</span>
+      ) : (
+        <>
+          <button
+            className={needed ? 'primary' : 'small'}
+            onClick={() => photoInput.current?.click()}
+          >
+            📸 {needed ? 'Take a photo' : 'Another photo'}
+          </button>
+          <button className={needed ? '' : 'small'} onClick={() => videoInput.current?.click()}>
+            🎥 {needed ? 'Film a video' : 'Another video'}
+          </button>
+        </>
+      )}
     </>
   );
 
@@ -109,12 +140,12 @@ export function PlaceCard({
           {icon} You are at {place.name}
         </h3>
         <p className="poi-task">{poi ? place.task : BAR_PHOTO_TASK}</p>
-        {photoId !== null && (
+        {last !== null && (
           <p className="muted small">New loot has arrived since your last photo here.</p>
         )}
         {place.stock.length > 0 ? (
           <>
-            <p className="muted small">Take the photo to unlock what lies here:</p>
+            <p className="muted small">A photo or a video unlocks what lies here:</p>
             <div className="tiles">
               {place.stock.map((key, i) => (
                 <ItemTile key={`${key}-${i}`} itemKey={key} />
@@ -122,7 +153,7 @@ export function PlaceCard({
             </div>
           </>
         ) : (
-          <p className="muted small">Nothing lies here right now, but the photo still counts.</p>
+          <p className="muted small">Nothing lies here right now, but it still counts.</p>
         )}
         <div className="row">{camera}</div>
         {error && <p className="error small">{error}</p>}
@@ -140,16 +171,16 @@ export function PlaceCard({
       busy={busy}
       onTake={onTake}
     >
-      {' '}
       <div className="row">
-        {photoId !== null && (
-          <img
+        {last !== null && (
+          <MediaPreview
             className="poi-thumb"
-            src={`/api/photos/${photoId}`}
-            alt={`Your photo at ${place.name}`}
+            id={last.id}
+            type={last.type}
+            alt={`Yours at ${place.name}`}
           />
         )}
-        <span className="small">✓ Photo taken</span>
+        <span className="small">✓ Done</span>
         {camera}
       </div>
       {error && <p className="error small">{error}</p>}

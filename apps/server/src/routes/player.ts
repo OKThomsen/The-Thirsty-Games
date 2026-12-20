@@ -46,14 +46,21 @@ const itemBody = {
  * A player's own view and actions. Everything here acts on the logged-in user's own tribute
  * only: there is no tribute id in these routes to tamper with.
  */
-/** Phone photos, downscaled on the phone first: 25 MB is plenty. */
+/** Phone photos are downscaled on the phone first: 25 MB is plenty. */
 const MAX_PHOTO_BYTES = 25 * 1024 ** 2;
-const PHOTO_EXTENSIONS: Record<string, string> = {
+/** Phone videos are sent as recorded: a few minutes of 4K fit. */
+const MAX_VIDEO_BYTES = 500 * 1024 ** 2;
+const MEDIA_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/heic': 'heic',
   'image/heif': 'heif',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'video/x-matroska': 'mkv',
+  'video/3gpp': '3gp',
 };
 
 export const playerRoutes: FastifyPluginAsync<{
@@ -62,8 +69,8 @@ export const playerRoutes: FastifyPluginAsync<{
   photosDir: string;
 }> = async (app, { db, hub, photosDir }) => {
   app.addHook('preHandler', requireActiveUser);
-  // Photos arrive as the raw request body, streamed to disk.
-  app.addContentTypeParser(/^image\//, (_request, _payload, done) => done(null));
+  // Photos and videos arrive as the raw request body, streamed to disk.
+  app.addContentTypeParser(/^(image|video)\//, (_request, _payload, done) => done(null));
 
   /** The tribute and game of the logged-in player, or a reply saying why not. */
   const current = async (
@@ -143,7 +150,7 @@ export const playerRoutes: FastifyPluginAsync<{
       trade: await myTrade(db, game.id, tribute.id),
       // The photos this tribute has taken, newest first.
       photos: await db
-        .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId })
+        .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId, type: gamePhotos.type })
         .from(gamePhotos)
         .where(eq(gamePhotos.tributeId, tribute.id))
         .orderBy(desc(gamePhotos.id)),
@@ -382,10 +389,16 @@ export const playerRoutes: FastifyPluginAsync<{
       const where = barCheck(tribute, place);
       if (where) return reply.code(409).send({ error: where });
       const type = contentType(request);
-      const ext = PHOTO_EXTENSIONS[type];
+      const ext = MEDIA_EXTENSIONS[type];
       if (!ext) return reply.code(415).send({ error: 'unsupported_photo' });
+      const video = type.startsWith('video/');
       const file = mediaName(`game-${game.id}-place-${place.id}-tribute-${tribute.id}`, ext);
-      const size = await saveUpload(request.raw, photosDir, file, MAX_PHOTO_BYTES);
+      const size = await saveUpload(
+        request.raw,
+        photosDir,
+        file,
+        video ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES,
+      );
       if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
       if (size === 'empty') return reply.code(400).send({ error: 'empty' });
       const [photo] = await db

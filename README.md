@@ -34,7 +34,7 @@ docker compose exec app node apps/server/dist/cli/seed.js remove   # take it out
 | `/` | players | Their game: map, own position, HP, gear |
 | `/gm` | gamemaster | Games, arenas, player approval |
 | `/gm/arenas/new` | gamemaster | Arena editor: zone, cornucopia, bar pins |
-| `/live` | gamemaster (flatscreen) | Map and every tribute's HP and gear |
+| `/live` | gamemaster (flatscreen) | Map following the zone, every tribute's HP and gear, and the photos and videos coming in |
 
 ## Develop without rebuilding the image
 
@@ -78,6 +78,16 @@ rename it, change its task, radius or items, or delete it (with the photos taken
 the game runs, **💥 Explode** blows a place up: everyone standing there (fresh position) loses the
 chosen HP, its items are destroyed and it becomes "Ruin of …", a place that no longer holds
 anything. Deaths stay secret until the fallen are announced.
+
+## Photos and videos on /live
+
+Players can send a photo or a video (up to 500 MB, no transcoding: MP4/H.264 plays everywhere,
+an iPhone HEVC video may not play in every browser) wherever a photo is asked for. `/live` shows
+the newest one large on the right: a photo stays at least 30 s and a video plays at least once
+before a newer one takes over (several new ones each get their turn, oldest first). With nothing
+new, a video keeps looping, with sound for the first two plays and muted after. Browsers only
+allow sound after someone has clicked the page, so click "🔊 Click for sound" once. The latest
+uploads run along the bottom, newest on the left. The map zooms smoothly with the zone.
 
 ## Points of interest
 

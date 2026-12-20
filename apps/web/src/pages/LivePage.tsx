@@ -8,7 +8,7 @@ import {
   Bars,
   BaseMap,
   Cornucopia,
-  FitZone,
+  FollowZone,
   Hazards,
   TributeMarker,
   Zone,
@@ -16,6 +16,7 @@ import {
 import { HpBar } from '../components/HpBar';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { BattleList } from '../components/BattleList';
+import { LiveShowcase, LiveStrip, type LiveMediaItem } from '../components/LiveMedia';
 import { News } from '../components/News';
 import { itemIcon, itemName } from '../format';
 import type { FallenEvent, GameState } from '../types';
@@ -56,8 +57,9 @@ function useTick() {
 }
 
 /**
- * The gamemaster's TV: map, hazards and every tribute's health and gear, the truth included
- * (deaths not announced yet are marked). Plays "the fallen" when it's announced.
+ * The gamemaster's TV: the map following the zone, every tribute's health and gear, the truth
+ * included (deaths not announced yet are marked), and the photos and videos coming in from the
+ * bars. Plays "the fallen" when it's announced.
  */
 export function LivePage() {
   const session = useSession();
@@ -94,13 +96,20 @@ export function LivePage() {
   );
   const alive = tributes.filter((t) => t.alive).length;
   const publicNews = game.news.filter((e) => e.tributeId === null);
+  const media: LiveMediaItem[] = game.photos.map((p) => ({
+    id: p.id,
+    type: p.type,
+    createdAt: p.createdAt,
+    who: game.tributes.find((t) => t.id === p.tributeId)?.name ?? '?',
+    place: game.hotspots.find((h) => h.id === p.hotspotId)?.name ?? '?',
+  }));
   return (
     <main className="live">
       {playing && <FallenOverlay event={playing} onDone={done} autoCloseMs={12_000} />}
       <div className="live-map-wrap">
         <ZoneCountdown phase={liveZone.phase} className="live-countdown" />
         <BaseMap className="map live-map">
-          <FitZone zone={game.zone} />
+          <FollowZone zone={liveZone.current ?? game.zone} />
           <Zone zone={liveZone.current ?? game.zone} />
           <NextZone shrink={game.zoneShrink} />
           <Hazards hazards={game.hazards} />
@@ -114,47 +123,49 @@ export function LivePage() {
                 ),
             )}
         </BaseMap>
-      </div>
-      <aside className="live-side">
-        <h1 className="title">{game.name}</h1>
-        <p className="live-count">
-          <strong>{alive}</strong> of {tributes.length} tributes remain
-        </p>
-        <ul className="live-roster">
-          {tributes.map((t) => (
-            <li key={t.id} className={t.alive ? '' : 'dead'}>
-              <div className="live-name">
-                {t.alive ? t.name : `✖ ${t.name}`}{' '}
-                {!t.alive && !t.deathAnnounced && (
-                  <span className="tag unannounced">not announced</span>
-                )}
-              </div>
-              <HpBar hp={t.hp} maxHp={t.maxHp} />
-              <div className="live-items">
-                {t.items.length > 0
-                  ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(' · ')
-                  : 'Fists only'}
-              </div>
-            </li>
-          ))}
-        </ul>
-        {game.battles.some((x) => x.status !== 'ended') && (
-          <div className="live-battles">
-            <h3>⚔ Battles</h3>
-            <BattleList battles={game.battles} finished={0} />
+        <aside className="live-side">
+          <h1 className="title">{game.name}</h1>
+          <p className="live-count">
+            <strong>{alive}</strong> of {tributes.length} tributes remain
+          </p>
+          <ul className="live-roster">
+            {tributes.map((t) => (
+              <li key={t.id} className={t.alive ? '' : 'dead'}>
+                <div className="live-name">
+                  {t.alive ? t.name : `✖ ${t.name}`}{' '}
+                  {!t.alive && !t.deathAnnounced && (
+                    <span className="tag unannounced">not announced</span>
+                  )}
+                </div>
+                <HpBar hp={t.hp} maxHp={t.maxHp} />
+                <div className="live-items">
+                  {t.items.length > 0
+                    ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(' · ')
+                    : 'Fists only'}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {game.battles.some((x) => x.status !== 'ended') && (
+            <div className="live-battles">
+              <h3>⚔ Battles</h3>
+              <BattleList battles={game.battles} finished={0} />
+            </div>
+          )}
+          <div className="live-news">
+            <h3>News</h3>
+            <News news={publicNews} limit={6} />
           </div>
-        )}
-        <div className="live-news">
-          <h3>News</h3>
-          <News news={publicNews} limit={6} />
-        </div>
-        <button
-          className="ghost small live-toggle"
-          onClick={() => setShowPositions(!showPositions)}
-        >
-          {showPositions ? 'Hide positions' : 'Show positions'}
-        </button>
-      </aside>
+          <button
+            className="ghost small live-toggle"
+            onClick={() => setShowPositions(!showPositions)}
+          >
+            {showPositions ? 'Hide positions' : 'Show positions'}
+          </button>
+        </aside>
+      </div>
+      <LiveStrip items={media} />
+      <LiveShowcase items={media} />
     </main>
   );
 }

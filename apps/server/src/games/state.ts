@@ -103,6 +103,7 @@ export async function gameState(db: Database, gameId: number) {
           id: gamePhotos.id,
           hotspotId: gamePhotos.hotspotId,
           tributeId: gamePhotos.tributeId,
+          type: gamePhotos.type,
           createdAt: gamePhotos.createdAt,
         })
         .from(gamePhotos)

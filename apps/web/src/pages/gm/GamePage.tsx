@@ -23,6 +23,7 @@ import { RecapTool } from './RecapTool';
 import { PlacesTool, type Adding } from './PlacesTool';
 import { TributeEditor } from './TributeEditor';
 import { HpBar } from '../../components/HpBar';
+import { MediaPreview } from '../../components/Media';
 import { errorText, itemIcon, itemName, timeAgo } from '../../format';
 import type { GameState, UserAccount } from '../../types';
 
@@ -412,11 +413,11 @@ export function GamePage() {
         )}
         {state.photos.length > 0 && (
           <>
-            <h3>📸 Photos ({state.photos.length})</h3>
+            <h3>📸 Photos and videos ({state.photos.length})</h3>
             <div className="photo-grid">
               {state.photos.map((p) => (
                 <a key={p.id} href={`/api/photos/${p.id}`} target="_blank" rel="noreferrer">
-                  <img src={`/api/photos/${p.id}`} alt="" loading="lazy" />
+                  <MediaPreview id={p.id} type={p.type} />
                   <span className="small">
                     {state.tributes.find((t) => t.id === p.tributeId)?.name} ·{' '}
                     {state.hotspots.find((h) => h.id === p.hotspotId)?.name} ·{' '}

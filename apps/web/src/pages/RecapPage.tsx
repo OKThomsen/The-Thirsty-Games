@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api, ApiError } from '../api';
 import { Bars, BaseMap, Cornucopia, FitZone, Zone } from '../components/GameMap';
+import { MediaPreview } from '../components/Media';
 import { formatClock, formatDate, formatDistance, formatDuration } from '../format';
 import type { PublicRecap } from '../types';
 
@@ -149,15 +150,11 @@ export function RecapPage() {
 
       {data.photos.length > 0 && (
         <>
-          <h2>Photos</h2>
+          <h2>Photos and videos</h2>
           <div className="photo-grid">
             {data.photos.map((p) => (
               <a key={p.id} href={`/api/photos/${p.id}`} target="_blank" rel="noreferrer">
-                <img
-                  src={`/api/photos/${p.id}`}
-                  alt={`${name(p.tributeId)} at ${p.place}`}
-                  loading="lazy"
-                />
+                <MediaPreview id={p.id} type={p.type} alt={`${name(p.tributeId)} at ${p.place}`} />
                 <span className="small">
                   {name(p.tributeId)} · {p.place} · {formatClock(p.createdAt)}
                 </span>

@@ -52,6 +52,28 @@ export function FitZone({ zone }: { zone: ZoneCircle | undefined }) {
   return null;
 }
 
+/**
+ * Keeps the whole zone in view, zooming smoothly (not in steps) as it closes in: for /live.
+ */
+export function FollowZone({ zone }: { zone: ZoneCircle | undefined }) {
+  const map = useMap();
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (!zone) return;
+    const key = `${zone.center.lat},${zone.center.lng},${Math.round(zone.radiusM)}`;
+    if (key === last.current) return;
+    const first = last.current === null;
+    last.current = key;
+    map.options.zoomSnap = 0;
+    map.fitBounds(L.latLng(zone.center).toBounds(zone.radiusM * 2), {
+      padding: [24, 24],
+      animate: !first,
+      duration: 0.9,
+    });
+  }, [map, zone]);
+  return null;
+}
+
 export function MapClick({ onClick }: { onClick: (point: LatLng) => void }) {
   useMapEvents({ click: (event) => onClick({ lat: event.latlng.lat, lng: event.latlng.lng }) });
   return null;

@@ -93,7 +93,7 @@ export interface GameState {
   /** Newest first: open battles and the last ones that ended. */
   battles: GmBattle[];
   /** Photos from points of interest, newest first. */
-  photos: { id: number; hotspotId: number; tributeId: number; createdAt: string }[];
+  photos: { id: number; hotspotId: number; tributeId: number; type: string; createdAt: string }[];
   trades: GmTrade[];
   caches: (Cache & { createdAt: string })[];
 }
@@ -158,7 +158,7 @@ export interface MyGame {
   /** The player's open battle, or one that ended in the last few minutes. */
   battle?: MyBattle | null;
   /** Photos the player took at bars and points of interest, newest first. */
-  photos?: { id: number; hotspotId: number }[];
+  photos?: { id: number; hotspotId: number; type: string }[];
   /** Places where a photo is asked for before the loot opens. */
   photoNeeded?: number[];
   me?: {
@@ -299,6 +299,6 @@ export interface PublicRecap extends Recap {
     hotspots: Omit<GameHotspot, 'stock' | 'task'>[];
   };
   highlights: Highlight[];
-  photos: { id: number; tributeId: number; place: string; createdAt: string }[];
+  photos: { id: number; tributeId: number; type: string; place: string; createdAt: string }[];
   video: { type: string; size: number } | null;
 }

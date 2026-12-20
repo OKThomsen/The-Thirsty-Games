@@ -184,8 +184,8 @@ export async function buildRecap(db: Database, game: Game) {
     add(
       p.createdAt,
       'photo',
-      '📸',
-      `${name(p.tributeId)} took a photo at ${placeName(p.hotspotId)}.`,
+      p.type.startsWith('video/') ? '🎥' : '📸',
+      `${name(p.tributeId)} ${p.type.startsWith('video/') ? 'filmed a video' : 'took a photo'} at ${placeName(p.hotspotId)}.`,
     );
   }
   const winners = recap.winners.map((id) => name(id));
@@ -228,6 +228,7 @@ export async function buildRecap(db: Database, game: Game) {
     photos: photos.map((p) => ({
       id: p.id,
       tributeId: p.tributeId,
+      type: p.type,
       place: placeName(p.hotspotId),
       createdAt: p.createdAt.toISOString(),
     })),

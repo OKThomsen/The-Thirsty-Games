@@ -431,23 +431,35 @@ select:focus {
 }
 
 /* Live (flatscreen) */
+/* /live: map top left, the latest uploads under it, the current one on the right. */
 .live {
   height: 100vh;
   display: grid;
-  grid-template-columns: 1fr 26rem;
+  grid-template-columns: 1fr 36vw;
+  grid-template-rows: 1fr 21vh;
+  grid-template-areas:
+    'map show'
+    'strip show';
+  overflow: hidden;
 }
 .live-map {
-  height: 100vh;
+  height: 100%;
 }
 .live-side {
-  padding: 1.5rem;
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  z-index: 1000;
+  width: 19rem;
+  max-height: calc(100% - 1.6rem);
+  padding: 1rem;
   overflow-y: auto;
-  border-left: 1px solid var(--line);
-  background: var(--panel);
-  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(23, 23, 27, 0.86);
 }
 .live-side .title {
-  font-size: 1.8rem;
+  font-size: 1.4rem;
   margin-bottom: 0.3rem;
 }
 .live-count {
@@ -481,8 +493,8 @@ select:focus {
 }
 .live-toggle {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+  top: 0.4rem;
+  right: 0.4rem;
   opacity: 0.3;
 }
 .live-toggle:hover {
@@ -826,7 +838,79 @@ details.tool label {
   padding: 0.6rem 1.4rem;
 }
 .live-map-wrap {
+  grid-area: map;
   position: relative;
+  min-height: 0;
+}
+.live-strip {
+  grid-area: strip;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  overflow: hidden;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.live-strip figure {
+  position: relative;
+  margin: 0;
+  flex: 0 0 auto;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+.live-strip img,
+.live-strip .media-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.live-caption {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.3rem;
+  max-width: calc(100% - 0.6rem);
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: white;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-caption.big {
+  right: 0.8rem;
+  bottom: 0.8rem;
+  font-size: 1.2rem;
+  padding: 0.3rem 0.7rem;
+}
+.live-showcase {
+  grid-area: show;
+  position: relative;
+  min-height: 0;
+  background: black;
+  border-left: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+.live-showcase img,
+.live-showcase video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.live-showcase.empty {
+  background: var(--panel);
+  padding: 2rem;
+  text-align: center;
+}
+.live-sound {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
 }
 
 /* Test tools */
@@ -1331,4 +1415,36 @@ table.stats tr.survivor td {
 }
 .pin-ruin {
   filter: grayscale(1) drop-shadow(0 1px 2px black);
+}
+/* Video previews: the first frame with a play badge. */
+.media-video {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+.media-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.media-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: 1.6rem;
+  color: white;
+  text-shadow: 0 1px 4px black;
+  pointer-events: none;
+}
+.photo-grid .media-video {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.live-broken {
+  position: absolute;
+  padding: 1rem;
+  text-align: center;
 }
