@@ -140,7 +140,7 @@ export const tributes = pgTable(
   (t) => [uniqueIndex('tributes_game_user').on(t.gameId, t.userId)],
 );
 
-export const EVENT_KINDS = ['fallen', 'airdrop', 'sponsor', 'hazard', 'zone', 'damage'] as const;
+export const EVENT_KINDS = ['fallen', 'airdrop', 'sponsor', 'hazard', 'zone', 'damage', 'gamemaker'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 /**

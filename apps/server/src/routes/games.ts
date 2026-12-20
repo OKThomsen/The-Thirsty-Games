@@ -204,17 +204,112 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     },
   );
 
-  /** Undoes a death, announced or not (a mistake, or a gamemaster's mercy). */
-  app.post<{ Params: { id: number; tributeId: number } }>(
-    '/games/:id/tributes/:tributeId/revive',
-    { schema: { params: tributeParams } },
+  /**
+   * Full gamemaster control over a tribute, in any game state and outside the players' rules:
+   * HP (above max allowed), max HP, the whole inventory (no slot limits), and clearing an
+   * unclaimed gift. HP 0 kills a living tribute (unannounced); HP above 0 brings a fallen one back.
+   * The tribute is told in a private news line.
+   */
+  app.patch<{
+    Params: { id: number; tributeId: number };
+    Body: { hp?: number; maxHp?: number; items?: string[]; clearPending?: boolean };
+  }>(
+    '/games/:id/tributes/:tributeId',
+    {
+      schema: {
+        params: tributeParams,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            hp: { type: 'integer', minimum: 0, maximum: 999 },
+            maxHp: { type: 'integer', minimum: 1, maximum: 999 },
+            items: { type: 'array', maxItems: 100, items: { type: 'string', enum: GIFT_KEYS } },
+            clearPending: { type: 'boolean' },
+          },
+        },
+      },
+    },
     async (request, reply) => {
-      const [row] = await db
-        .update(tributes)
-        .set({ alive: true, hp: sql`greatest(${tributes.hp}, 1)`, diedAt: null, deathAnnouncedAt: null })
-        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
-        .returning({ id: tributes.id });
-      if (!row) return reply.code(404).send({ error: 'not_found' });
+      const { id: gameId, tributeId } = request.params;
+      const [t] = await db
+        .select({ tribute: tributes, name: users.displayName })
+        .from(tributes)
+        .innerJoin(users, eq(users.id, tributes.userId))
+        .where(and(eq(tributes.id, tributeId), eq(tributes.gameId, gameId)));
+      if (!t) return reply.code(404).send({ error: 'not_found' });
+      const before = t.tribute;
+      const { hp, maxHp, items, clearPending } = request.body;
+      const now = new Date();
+      const change: Partial<typeof tributes.$inferInsert> = {};
+      if (maxHp !== undefined) change.maxHp = maxHp;
+      if (items !== undefined) change.items = items;
+      if (clearPending) change.pendingItem = null;
+      let revived = false;
+      let killed = false;
+      if (hp !== undefined) {
+        change.hp = hp;
+        if (hp === 0 && before.alive) {
+          Object.assign(change, { alive: false, diedAt: now });
+          killed = true;
+        } else if (hp > 0 && !before.alive) {
+          // A fresh start: no zone damage for one interval after coming back.
+          Object.assign(change, { alive: true, diedAt: null, deathAnnouncedAt: null, penaltyLog: { zone: now.toISOString() } });
+          revived = true;
+        }
+      }
+      const notes: string[] = [];
+      if (revived) notes.push(`💚 The Gamemakers brought you back with ${hp} HP.`);
+      else if (hp !== undefined && hp !== before.hp && !killed) notes.push(`🛠 The Gamemakers set your HP to ${hp}.`);
+      if (maxHp !== undefined && maxHp !== before.maxHp) notes.push(`🛠 Your max HP is now ${maxHp}.`);
+      if (items !== undefined && JSON.stringify(items) !== JSON.stringify(before.items)) {
+        notes.push('🛠 The Gamemakers changed your inventory.');
+      }
+      await db.transaction(async (tx) => {
+        await tx.update(tributes).set(change).where(eq(tributes.id, tributeId));
+        if (notes.length > 0) {
+          await tx.insert(gameEvents).values({ gameId, tributeId, kind: 'gamemaker', message: notes.join(' ') });
+        }
+        // Players had been told this tribute fell: tell them it was a mistake.
+        if (revived && before.deathAnnouncedAt) {
+          await tx.insert(gameEvents).values({
+            gameId,
+            kind: 'gamemaker',
+            message: `💚 The Gamemakers have brought ${t.name} back into the games.`,
+          });
+        }
+      });
+      hub.gameChanged(gameId);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Full control over what lies at a bar: replaces its stock. */
+  app.put<{ Params: { id: number; hotspotId: number }; Body: { stock: string[] } }>(
+    '/games/:id/hotspots/:hotspotId/stock',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'hotspotId'],
+          properties: { id: { type: 'integer', minimum: 1 }, hotspotId: { type: 'integer', minimum: 1 } },
+        },
+        body: {
+          type: 'object',
+          required: ['stock'],
+          additionalProperties: false,
+          properties: { stock: { type: 'array', maxItems: 200, items: { type: 'string', enum: GIFT_KEYS } } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [bar] = await db
+        .update(gameHotspots)
+        .set({ stock: request.body.stock })
+        .where(and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, request.params.id)))
+        .returning({ id: gameHotspots.id });
+      if (!bar) return reply.code(404).send({ error: 'not_found' });
       hub.gameChanged(request.params.id);
       return reply.code(204).send();
     },
@@ -423,7 +518,7 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
           additionalProperties: false,
           properties: {
             tributeId: { type: 'integer', minimum: 1 },
-            item: { type: 'string', enum: ITEMS.filter((i) => i.key !== DEFAULT_WEAPON).map((i) => i.key) },
+            item: { type: 'string', enum: GIFT_KEYS },
             message: { type: 'string', maxLength: 200 },
           },
         },
@@ -551,6 +646,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     return best?.name ?? null;
   }
 };
+
+/** Every item but fists (which everyone always has): what can be given, carried or stocked. */
+const GIFT_KEYS = ITEMS.filter((i) => i.key !== DEFAULT_WEAPON).map((i) => i.key);
 
 /** Random items each bar starts a game with. */
 const STARTING_STOCK = 3;
