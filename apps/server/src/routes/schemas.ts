@@ -1,3 +1,5 @@
+import { RANDOM_ITEM, STOCK_KEYS } from '@thirsty/core';
+
 /** JSON schemas shared by routes. */
 export const idParams = {
   type: 'object',
@@ -44,6 +46,11 @@ export const arenaSchema = {
           name: { type: 'string', minLength: 1, maxLength: 80 },
           position: latLngSchema,
           radiusM: { type: 'number', minimum: 5, maximum: 500 },
+          stock: {
+            type: 'array',
+            maxItems: 100,
+            items: { type: 'string', enum: [...STOCK_KEYS, RANDOM_ITEM] },
+          },
         },
       },
     },

@@ -6,6 +6,11 @@ export interface Hotspot {
   position: LatLng;
   /** How close (metres) a tribute must be to count as being at the bar. */
   radiusM: number;
+  /**
+   * Items lying here when a game starts; RANDOM_ITEM entries are rolled then. Left out:
+   * STARTING_STOCK random items.
+   */
+  stock?: string[];
 }
 
 /** An arena as the gamemaster designs it; a game takes a copy when it is created. */

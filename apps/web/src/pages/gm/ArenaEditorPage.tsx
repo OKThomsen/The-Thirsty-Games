@@ -2,6 +2,7 @@ import {
   DEFAULT_HOTSPOT_RADIUS_M,
   MIN_ZONE_RADIUS_M,
   ODENSE,
+  presetLoot,
   type ArenaLayout,
   type LatLng,
 } from '@thirsty/core';
@@ -13,6 +14,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api';
 import { BaseMap, FitZone, icons, MapClick, Zone } from '../../components/GameMap';
 import type { Arena } from '../../types';
+import { ItemListEditor } from './TributeEditor';
 
 type Tool = 'bar' | 'zone' | 'cornucopia';
 type Draft = ArenaLayout & { name: string };
@@ -49,6 +51,8 @@ export function ArenaEditorPage() {
   const [tool, setTool] = useState<Tool>('bar');
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The bar whose loot is open in the list. */
+  const [lootOf, setLootOf] = useState<number | null>(null);
 
   useEffect(() => {
     if (existing.data && !draft) {
@@ -134,6 +138,10 @@ export function ArenaEditorPage() {
           />
         </label>
         <h3>Bars ({draft.hotspots.length})</h3>
+        <p className="muted small">
+          🎒 sets the loot each bar starts a game with. 🎲 Random items are rolled when the game
+          starts.
+        </p>
         <ul className="bar-list">
           {draft.hotspots.map((h, i) => (
             <li key={i}>
@@ -148,12 +156,31 @@ export function ArenaEditorPage() {
               />
               <span className="muted small">m</span>
               <button
+                className={lootOf === i ? 'primary small' : 'small'}
+                title="Loot at the start of a game"
+                onClick={() => setLootOf(lootOf === i ? null : i)}
+              >
+                🎒 {presetLoot(h.stock).length}
+              </button>
+              <button
                 className="ghost"
                 title="Remove bar"
-                onClick={() => update({ hotspots: draft.hotspots.filter((_, j) => j !== i) })}
+                onClick={() => {
+                  update({ hotspots: draft.hotspots.filter((_, j) => j !== i) });
+                  setLootOf(null);
+                }}
               >
                 ✕
               </button>
+              {lootOf === i && (
+                <div className="bar-loot">
+                  <ItemListEditor
+                    allowRandom
+                    items={presetLoot(h.stock)}
+                    onChange={(stock) => updateBar(i, { stock })}
+                  />
+                </div>
+              )}
             </li>
           ))}
         </ul>

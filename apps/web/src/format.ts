@@ -1,4 +1,4 @@
-import { describeHit, itemByKey } from '@thirsty/core';
+import { describeHit, itemByKey, RANDOM_ITEM } from '@thirsty/core';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -8,12 +8,15 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return `${Math.round(minutes / 60)} h ago`;
 }
 
-export const itemName = (key: string) => itemByKey(key)?.name ?? key;
+export const itemName = (key: string) =>
+  key === RANDOM_ITEM ? 'Random' : (itemByKey(key)?.name ?? key);
 
-export const itemIcon = (key: string) => itemByKey(key)?.icon ?? '❔';
+export const itemIcon = (key: string) =>
+  key === RANDOM_ITEM ? '🎲' : (itemByKey(key)?.icon ?? '❔');
 
 /** One line about an item: damage, speed and hit rule for weapons, the effect for supplies. */
 export function describeItem(key: string): string {
+  if (key === RANDOM_ITEM) return 'A random item, rolled when a game starts';
   const item = itemByKey(key);
   if (!item) return '';
   return item.kind === 'weapon'

@@ -1,4 +1,11 @@
-import { DEFAULT_WEAPON, ITEMS, inSlot, MAX_WEAPONS, BACKPACK_SLOTS } from '@thirsty/core';
+import {
+  BACKPACK_SLOTS,
+  DEFAULT_WEAPON,
+  inSlot,
+  ITEMS,
+  MAX_WEAPONS,
+  RANDOM_ITEM,
+} from '@thirsty/core';
 import { useState } from 'react';
 import { ItemTile } from '../../components/Inventory';
 import { itemIcon, itemName } from '../../format';
@@ -9,15 +16,20 @@ type Tribute = GameState['tributes'][number];
 
 const GIFTS = ITEMS.filter((i) => i.key !== DEFAULT_WEAPON);
 
-/** A list of items with ✕ on each, plus "add any item". No limits: the gamemaster's call. */
+/**
+ * A list of items with ✕ on each, plus "add any item". No limits: the gamemaster's call.
+ * `allowRandom` also offers "🎲 Random" (arena presets, rolled when a game starts).
+ */
 export function ItemListEditor({
   items,
   onChange,
+  allowRandom = false,
 }: {
   items: string[];
   onChange: (items: string[]) => void;
+  allowRandom?: boolean;
 }) {
-  const [add, setAdd] = useState(GIFTS[0]!.key);
+  const [add, setAdd] = useState(allowRandom ? RANDOM_ITEM : GIFTS[0]!.key);
   return (
     <div className="stack">
       <div className="tiles">
@@ -37,6 +49,7 @@ export function ItemListEditor({
       </div>
       <div className="row">
         <select value={add} onChange={(e) => setAdd(e.target.value)}>
+          {allowRandom && <option value={RANDOM_ITEM}>🎲 Random item</option>}
           {GIFTS.map((i) => (
             <option key={i.key} value={i.key}>
               {i.icon} {i.name}

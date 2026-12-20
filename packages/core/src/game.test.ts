@@ -6,7 +6,10 @@ import {
   giveItem,
   hasRoomFor,
   LOOT_TABLE,
+  presetLoot,
+  RANDOM_ITEM,
   rollItems,
+  startingStock,
   rollLoot,
   takeItem,
   withoutItem,
@@ -50,6 +53,25 @@ describe('loot', () => {
   it('removes one copy of an item', () => {
     expect(withoutItem(['bread', 'knife', 'bread'], 'bread')).toEqual(['knife', 'bread']);
     expect(withoutItem(['knife'], 'bow')).toBeNull();
+  });
+});
+
+describe('preset bar loot', () => {
+  it('gives STARTING_STOCK random items when the arena sets none', () => {
+    expect(presetLoot(undefined)).toEqual([RANDOM_ITEM, RANDOM_ITEM, RANDOM_ITEM]);
+    expect(startingStock(undefined, () => 0)).toEqual(['bread', 'bread', 'bread']);
+  });
+
+  it('keeps preset items and rolls only the random ones', () => {
+    expect(startingStock(['sword', RANDOM_ITEM, 'medkit'], () => 0)).toEqual([
+      'sword',
+      'bread',
+      'medkit',
+    ]);
+  });
+
+  it('allows an empty bar', () => {
+    expect(startingStock([])).toEqual([]);
   });
 });
 

@@ -318,9 +318,13 @@ select:focus {
 }
 .bar-list li {
   display: grid;
-  grid-template-columns: 1fr 4.5rem auto auto;
+  grid-template-columns: 1fr 4.5rem auto auto auto;
   gap: 0.3rem;
   align-items: center;
+}
+.bar-loot {
+  grid-column: 1 / -1;
+  padding: 0.4rem 0 0.6rem;
 }
 .tribute-list {
   list-style: none;

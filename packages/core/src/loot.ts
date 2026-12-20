@@ -1,4 +1,4 @@
-import { BACKPACK_SLOTS, itemByKey, MAX_WEAPONS } from './items.js';
+import { BACKPACK_SLOTS, DEFAULT_WEAPON, ITEMS, itemByKey, MAX_WEAPONS } from './items.js';
 
 /** What bars stock, and how likely each is (weights, not percentages). */
 export const LOOT_TABLE: readonly { key: string; weight: number }[] = [
@@ -27,6 +27,29 @@ export function rollLoot(random: () => number = Math.random): string {
 /** `count` random items: a bar's stock, or an airdrop. */
 export function rollItems(count: number, random: () => number = Math.random): string[] {
   return Array.from({ length: count }, () => rollLoot(random));
+}
+
+/** Every item but fists (which everyone always has): what can be given, carried or stocked. */
+export const STOCK_KEYS: readonly string[] = ITEMS.filter((i) => i.key !== DEFAULT_WEAPON).map(
+  (i) => i.key,
+);
+
+/** In an arena's preset bar loot: "roll a random item here when the game starts". */
+export const RANDOM_ITEM = 'random';
+
+/** Random items a bar starts a game with when the arena doesn't say otherwise. */
+export const STARTING_STOCK = 3;
+
+/** A bar's preset loot as the arena editor shows it: no preset means STARTING_STOCK random. */
+export const presetLoot = (stock: readonly string[] | undefined): string[] =>
+  stock ? [...stock] : Array.from({ length: STARTING_STOCK }, () => RANDOM_ITEM);
+
+/** What a bar holds when a game starts: the preset with every RANDOM_ITEM rolled. */
+export function startingStock(
+  stock: readonly string[] | undefined,
+  random: () => number = Math.random,
+): string[] {
+  return presetLoot(stock).map((key) => (key === RANDOM_ITEM ? rollLoot(random) : key));
 }
 
 /** Where an item is carried: weapons in the hands, everything else in the backpack. */

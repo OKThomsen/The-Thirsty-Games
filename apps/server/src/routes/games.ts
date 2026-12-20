@@ -1,11 +1,11 @@
 import {
   circleWithin,
-  DEFAULT_WEAPON,
   distanceM,
   giveItem,
   rollItems,
   itemByKey,
-  ITEMS,
+  STOCK_KEYS,
+  startingStock,
   MIN_ZONE_RADIUS_M,
   STARTING_HP,
   MAX_SHRINK_DELAY_MIN,
@@ -96,7 +96,7 @@ export const gameRoutes: FastifyPluginAsync<{
               lat: h.position.lat,
               lng: h.position.lng,
               radiusM: Math.round(h.radiusM),
-              stock: rollItems(STARTING_STOCK),
+              stock: startingStock(h.stock),
             })),
           );
         }
@@ -789,11 +789,8 @@ export const gameRoutes: FastifyPluginAsync<{
   }
 };
 
-/** Every item but fists (which everyone always has): what can be given, carried or stocked. */
-const GIFT_KEYS = ITEMS.filter((i) => i.key !== DEFAULT_WEAPON).map((i) => i.key);
-
-/** Random items each bar starts a game with. */
-const STARTING_STOCK = 3;
+/** Every item but fists: what can be given, carried or stocked. */
+const GIFT_KEYS = [...STOCK_KEYS];
 
 /** "5 minutes", "1 minute", "30 seconds". */
 function minutes(min: number): string {
