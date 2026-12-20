@@ -1,0 +1,177 @@
+import { circleWithin, MIN_ZONE_RADIUS_M, STARTING_HP, type Circle } from '@thirsty/core';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import type { FastifyPluginAsync } from 'fastify';
+import { requireGamemaster } from '../auth/plugin.js';
+import type { Database } from '../db/client.js';
+import { arenas, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { gameState, liveGameId } from '../games/state.js';
+import type { LiveHub } from '../live.js';
+import { circleSchema, idParams } from './schemas.js';
+
+const tributeParams = {
+  type: 'object',
+  required: ['id', 'tributeId'],
+  properties: { id: { type: 'integer', minimum: 1 }, tributeId: { type: 'integer', minimum: 1 } },
+} as const;
+
+/** Running games, for the gamemaster: create from an arena, add tributes, start, shrink, finish. */
+export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (app, { db, hub }) => {
+  app.addHook('preHandler', requireGamemaster);
+
+  app.get('/games', async () =>
+    db
+      .select({
+        id: games.id,
+        name: games.name,
+        status: games.status,
+        createdAt: games.createdAt,
+        tributeCount: sql<number>`(select count(*)::int from ${tributes} where ${tributes.gameId} = ${games.id})`,
+      })
+      .from(games)
+      .orderBy(desc(games.createdAt)),
+  );
+
+  app.post<{ Body: { name: string; arenaId: number } }>(
+    '/games',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['name', 'arenaId'],
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 80 },
+            arenaId: { type: 'integer', minimum: 1 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [arena] = await db.select().from(arenas).where(eq(arenas.id, request.body.arenaId));
+      if (!arena) return reply.code(404).send({ error: 'arena_not_found' });
+      const id = await db.transaction(async (tx) => {
+        const [game] = await tx
+          .insert(games)
+          .values({ name: request.body.name, arenaId: arena.id, zone: arena.zone, cornucopia: arena.cornucopia })
+          .returning({ id: games.id });
+        if (arena.hotspots.length > 0) {
+          await tx.insert(gameHotspots).values(
+            arena.hotspots.map((h) => ({
+              gameId: game!.id,
+              name: h.name,
+              lat: h.position.lat,
+              lng: h.position.lng,
+              radiusM: Math.round(h.radiusM),
+            })),
+          );
+        }
+        return game!.id;
+      });
+      hub.gamesChanged();
+      return reply.code(201).send({ id });
+    },
+  );
+
+  app.get<{ Params: { id: number } }>('/games/:id', { schema: { params: idParams } }, async (request, reply) => {
+    return (await gameState(db, request.params.id)) ?? reply.code(404).send({ error: 'not_found' });
+  });
+
+  /** The game /live shows. */
+  app.get('/live/game', async () => {
+    const id = await liveGameId(db);
+    return { game: id === null ? null : await gameState(db, id) };
+  });
+
+  app.delete<{ Params: { id: number } }>('/games/:id', { schema: { params: idParams } }, async (request, reply) => {
+    const [row] = await db.delete(games).where(eq(games.id, request.params.id)).returning({ id: games.id });
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    hub.gamesChanged();
+    hub.gameChanged(row.id);
+    return reply.code(204).send();
+  });
+
+  /** Adds an approved player. A player is in one unfinished game at a time. */
+  app.post<{ Params: { id: number }; Body: { userId: number } }>(
+    '/games/:id/tributes',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['userId'],
+          additionalProperties: false,
+          properties: { userId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const [game] = await db.select().from(games).where(eq(games.id, gameId));
+      if (!game) return reply.code(404).send({ error: 'not_found' });
+      if (game.status === 'finished') return reply.code(409).send({ error: 'game_finished' });
+      const [user] = await db.select().from(users).where(eq(users.id, request.body.userId));
+      if (!user) return reply.code(404).send({ error: 'user_not_found' });
+      if (user.status !== 'active') return reply.code(409).send({ error: 'user_not_approved' });
+      const [busy] = await db
+        .select({ id: tributes.id })
+        .from(tributes)
+        .innerJoin(games, eq(games.id, tributes.gameId))
+        .where(and(eq(tributes.userId, user.id), ne(games.status, 'finished')))
+        .limit(1);
+      if (busy) return reply.code(409).send({ error: 'already_in_a_game' });
+      await db.insert(tributes).values({ gameId, userId: user.id, hp: STARTING_HP, maxHp: STARTING_HP });
+      hub.gameChanged(gameId);
+      hub.gamesChanged();
+      return reply.code(201).send();
+    },
+  );
+
+  app.delete<{ Params: { id: number; tributeId: number } }>(
+    '/games/:id/tributes/:tributeId',
+    { schema: { params: tributeParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .delete(tributes)
+        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
+        .returning({ id: tributes.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(request.params.id);
+      hub.gamesChanged();
+      return reply.code(204).send();
+    },
+  );
+
+  /** setup → running → finished. */
+  const transition = (from: 'setup' | 'running', to: 'running' | 'finished') =>
+    async (request: { params: { id: number } }, reply: import('fastify').FastifyReply) => {
+      const now = new Date();
+      const [row] = await db
+        .update(games)
+        .set(to === 'running' ? { status: to, startedAt: now } : { status: to, finishedAt: now })
+        .where(and(eq(games.id, request.params.id), eq(games.status, from)))
+        .returning({ id: games.id });
+      if (!row) return reply.code(409).send({ error: `not_${from}` });
+      hub.gameChanged(row.id);
+      hub.gamesChanged();
+      return reply.code(204).send();
+    };
+  app.post<{ Params: { id: number } }>('/games/:id/start', { schema: { params: idParams } }, transition('setup', 'running'));
+  app.post<{ Params: { id: number } }>('/games/:id/finish', { schema: { params: idParams } }, transition('running', 'finished'));
+
+  /** Shrinks the play zone. The new zone must fit inside the current one. */
+  app.post<{ Params: { id: number }; Body: Circle }>(
+    '/games/:id/zone',
+    { schema: { params: idParams, body: circleSchema } },
+    async (request, reply) => {
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      if (!game) return reply.code(404).send({ error: 'not_found' });
+      if (game.status === 'finished') return reply.code(409).send({ error: 'game_finished' });
+      const zone = request.body;
+      if (zone.radiusM < MIN_ZONE_RADIUS_M) return reply.code(400).send({ error: 'zone_too_small' });
+      if (!circleWithin(zone, game.zone)) return reply.code(400).send({ error: 'zone_not_inside' });
+      await db.update(games).set({ zone }).where(eq(games.id, game.id));
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+};
