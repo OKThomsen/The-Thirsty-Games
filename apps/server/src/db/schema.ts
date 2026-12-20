@@ -117,6 +117,8 @@ export const tributes = pgTable(
     maxHp: integer('max_hp').notNull(),
     alive: boolean('alive').notNull().default(true),
     diedAt: timestamp('died_at', { withTimezone: true }),
+    /** When the gamemaster announced the death. Until then players and /live think they're alive. */
+    deathAnnouncedAt: timestamp('death_announced_at', { withTimezone: true }),
     /** Item keys from the core catalogue (weapons and supplies). */
     items: jsonb('items').$type<string[]>().notNull().default([]),
     /** SHA-256 of the OwnTracks token. Null until the gamemaster makes one. */
@@ -129,4 +131,25 @@ export const tributes = pgTable(
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   },
   (t) => [uniqueIndex('tributes_game_user').on(t.gameId, t.userId)],
+);
+
+/**
+ * Something the gamemaster plays on every phone and on /live. For now only "the fallen": the
+ * tributes who died since the last announcement, shown one by one, then how many remain.
+ */
+export const gameEvents = pgTable(
+  'game_events',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['fallen'] }).notNull(),
+    /** Display names of the fallen, in order of death. */
+    fallen: jsonb('fallen').$type<string[]>().notNull(),
+    remaining: integer('remaining').notNull(),
+    total: integer('total').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('game_events_game').on(t.gameId)],
 );

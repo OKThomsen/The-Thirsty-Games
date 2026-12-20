@@ -34,6 +34,7 @@ export function GamePage() {
   const [addUser, setAddUser] = useState('');
   const [newZone, setNewZone] = useState<ZoneCircle | null>(null);
   const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
+  const [confirmKill, setConfirmKill] = useState<number | null>(null);
 
   const state = game.data;
   if (!state) return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
@@ -42,6 +43,7 @@ export function GamePage() {
   const addable = users.data?.filter((u) => u.status === 'active' && !inGame.has(u.id)) ?? [];
   const zoneValid = newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && circleWithin(newZone, state.zone);
   const alive = state.tributes.filter((t) => t.alive).length;
+  const unannounced = state.tributes.filter((t) => !t.alive && !t.deathAnnounced);
 
   return (
     <main className="editor">
@@ -78,6 +80,30 @@ export function GamePage() {
           )}
         </div>
         {action.isError && <p className="error">{errorOf(action.error)}</p>}
+
+        {state.status === 'running' && (
+          <section className="card tight">
+            <h3>The fallen</h3>
+            {unannounced.length > 0 ? (
+              <>
+                <p className="small">
+                  Not announced yet: <strong>{unannounced.map((t) => t.name).join(', ')}</strong>. Players still
+                  count them as alive.
+                </p>
+                <button className="primary" onClick={() => action.mutate({ path: '/announce-fallen' })}>
+                  📯 Announce the fallen ({unannounced.length})
+                </button>
+              </>
+            ) : (
+              <p className="muted small">Nobody has fallen since the last announcement.</p>
+            )}
+            {state.latestEvent && (
+              <p className="muted small">
+                Last announcement {timeAgo(state.latestEvent.createdAt)}: {state.latestEvent.fallen.join(', ')}.
+              </p>
+            )}
+          </section>
+        )}
 
         {state.status !== 'finished' && (
           <section className="card tight">
@@ -139,12 +165,43 @@ export function GamePage() {
           {state.tributes.map((t) => (
             <li key={t.id} className={t.alive ? '' : 'dead'}>
               <div className="row spread">
-                <strong>{t.alive ? t.name : `✖ ${t.name}`}</strong>
-                {state.status === 'setup' && (
-                  <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}`, method: 'DELETE' })}>
-                    Remove
-                  </button>
-                )}
+                <span className="row">
+                  <strong>{t.alive ? t.name : `✖ ${t.name}`}</strong>
+                  {!t.alive && (
+                    <span className={`tag ${t.deathAnnounced ? '' : 'unannounced'}`}>
+                      {t.deathAnnounced ? 'announced' : 'not announced'}
+                    </span>
+                  )}
+                </span>
+                <span className="row">
+                  {state.status === 'setup' && (
+                    <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}`, method: 'DELETE' })}>
+                      Remove
+                    </button>
+                  )}
+                  {state.status === 'running' &&
+                    (t.alive ? (
+                      confirmKill === t.id ? (
+                        <>
+                          <button
+                            className="danger small"
+                            onClick={() =>
+                              action.mutate({ path: `/tributes/${t.id}/eliminate` }, { onSuccess: () => setConfirmKill(null) })
+                            }
+                          >
+                            Eliminate
+                          </button>
+                          <button className="small" onClick={() => setConfirmKill(null)}>Cancel</button>
+                        </>
+                      ) : (
+                        <button className="ghost small" onClick={() => setConfirmKill(t.id)}>☠ Eliminate…</button>
+                      )
+                    ) : (
+                      <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}/revive` })}>
+                        Revive
+                      </button>
+                    ))}
+                </span>
               </div>
               <HpBar hp={t.hp} maxHp={t.maxHp} />
               <div className="muted small">

@@ -1,9 +1,9 @@
 import { circleWithin, MIN_ZONE_RADIUS_M, STARTING_HP, type Circle } from '@thirsty/core';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { arenas, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { arenas, gameEvents, gameHotspots, games, tributes, users } from '../db/schema.js';
 import { gameState, liveGameId } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams } from './schemas.js';
@@ -157,6 +157,94 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     };
   app.post<{ Params: { id: number } }>('/games/:id/start', { schema: { params: idParams } }, transition('setup', 'running'));
   app.post<{ Params: { id: number } }>('/games/:id/finish', { schema: { params: idParams } }, transition('running', 'finished'));
+
+  /**
+   * Kills a tribute by hand (until battles do it). Players don't learn about it until the
+   * gamemaster announces the fallen.
+   */
+  app.post<{ Params: { id: number; tributeId: number } }>(
+    '/games/:id/tributes/:tributeId/eliminate',
+    { schema: { params: tributeParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .update(tributes)
+        .set({ alive: false, hp: 0, diedAt: new Date() })
+        .where(
+          and(
+            eq(tributes.id, request.params.tributeId),
+            eq(tributes.gameId, request.params.id),
+            eq(tributes.alive, true),
+          ),
+        )
+        .returning({ id: tributes.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Undoes a death, announced or not (a mistake, or a gamemaster's mercy). */
+  app.post<{ Params: { id: number; tributeId: number } }>(
+    '/games/:id/tributes/:tributeId/revive',
+    { schema: { params: tributeParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .update(tributes)
+        .set({ alive: true, hp: sql`greatest(${tributes.hp}, 1)`, diedAt: null, deathAnnouncedAt: null })
+        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
+        .returning({ id: tributes.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * "The fallen": announces every death since the last announcement. Phones and /live play it,
+   * then show the new number of tributes remaining.
+   */
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/announce-fallen',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const event = await db.transaction(async (tx) => {
+        const fallen = await tx
+          .select({ id: tributes.id, name: users.displayName })
+          .from(tributes)
+          .innerJoin(users, eq(users.id, tributes.userId))
+          .where(and(eq(tributes.gameId, gameId), eq(tributes.alive, false), isNull(tributes.deathAnnouncedAt)))
+          .orderBy(asc(tributes.diedAt))
+          .for('update');
+        if (fallen.length === 0) return null;
+        await tx
+          .update(tributes)
+          .set({ deathAnnouncedAt: new Date() })
+          .where(inArray(tributes.id, fallen.map((f) => f.id)));
+        const [counts] = await tx
+          .select({
+            total: count(),
+            remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(Number),
+          })
+          .from(tributes)
+          .where(eq(tributes.gameId, gameId));
+        const [created] = await tx
+          .insert(gameEvents)
+          .values({
+            gameId,
+            kind: 'fallen',
+            fallen: fallen.map((f) => f.name),
+            remaining: counts!.remaining,
+            total: counts!.total,
+          })
+          .returning({ id: gameEvents.id });
+        return created;
+      });
+      if (!event) return reply.code(409).send({ error: 'no_fallen' });
+      hub.gameChanged(gameId);
+      return reply.code(201).send({ id: event.id });
+    },
+  );
 
   /** Shrinks the play zone. The new zone must fit inside the current one. */
   app.post<{ Params: { id: number }; Body: Circle }>(

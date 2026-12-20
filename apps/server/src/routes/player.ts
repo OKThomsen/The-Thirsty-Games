@@ -1,9 +1,9 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { gameHotspots, tributes, users } from '../db/schema.js';
-import { currentTributeOf, positionOf } from '../games/state.js';
+import { gameHotspots, tributes } from '../db/schema.js';
+import { currentTributeOf, latestEvent, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 
 /**
@@ -23,13 +23,12 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       .from(gameHotspots)
       .where(eq(gameHotspots.gameId, game.id))
       .orderBy(asc(gameHotspots.name));
-    // Other tributes: names and alive/dead only. Their HP, gear and positions stay secret.
-    const others = await db
-      .select({ id: tributes.id, name: users.displayName, alive: tributes.alive })
+    // Other tributes stay secret: only how many there are, and how many haven't been announced
+    // as fallen. Deaths count only once the gamemaster announces them.
+    const [counts] = await db
+      .select({ total: count(), remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(Number) })
       .from(tributes)
-      .innerJoin(users, eq(users.id, tributes.userId))
-      .where(eq(tributes.gameId, game.id))
-      .orderBy(asc(users.displayName));
+      .where(eq(tributes.gameId, game.id));
     return {
       game: {
         id: game.id,
@@ -38,7 +37,9 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         zone: game.zone,
         cornucopia: game.cornucopia,
         hotspots: hotspots.map(({ gameId: _, ...h }) => h),
-        tributes: others,
+        total: counts?.total ?? 0,
+        remaining: counts?.remaining ?? 0,
+        latestEvent: await latestEvent(db, game.id),
       },
       me: {
         id: tribute.id,

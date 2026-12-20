@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { gameHotspots, games, tributes, users } from '../db/schema.js';
+import { gameEvents, gameHotspots, games, tributes, users } from '../db/schema.js';
 
 export interface TributePosition {
   lat: number;
@@ -44,11 +44,26 @@ export async function gameState(db: Database, gameId: number) {
       maxHp: t.maxHp,
       alive: t.alive,
       diedAt: t.diedAt,
+      deathAnnounced: t.deathAnnouncedAt !== null,
       items: t.items,
       hasTracking: t.trackingTokenHash !== null,
       position: positionOf(t),
     })),
+    latestEvent: await latestEvent(db, gameId),
   };
+}
+
+/** The newest announcement, which phones and /live play if they haven't yet. */
+export async function latestEvent(db: Database, gameId: number) {
+  const [event] = await db
+    .select()
+    .from(gameEvents)
+    .where(eq(gameEvents.gameId, gameId))
+    .orderBy(desc(gameEvents.id))
+    .limit(1);
+  if (!event) return null;
+  const { gameId: _, createdAt, ...rest } = event;
+  return { ...rest, createdAt: createdAt.toISOString() };
 }
 
 export type GameState = NonNullable<Awaited<ReturnType<typeof gameState>>>;

@@ -20,4 +20,5 @@ export const errorText: Record<string, string> = {
   zone_too_small: 'The zone is too small.',
   not_setup: 'The game has already started.',
   not_running: 'The game is not running.',
+  no_fallen: 'Nobody has fallen since the last announcement.',
 };

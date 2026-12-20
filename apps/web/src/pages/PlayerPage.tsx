@@ -1,12 +1,13 @@
 import { insideCircle, itemByKey, type Weapon } from '@thirsty/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useLogout } from '../auth';
+import { FallenOverlay } from '../components/FallenOverlay';
 import { Bars, BaseMap, Cornucopia, FitZone, TributeMarker, Zone } from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
 import { itemName, timeAgo } from '../format';
-import type { MyGame } from '../types';
+import type { GameEvent, MyGame } from '../types';
 
 /** How often the open app sends its GPS position (it reads it continuously). */
 const SEND_EVERY_MS = 10_000;
@@ -44,12 +45,29 @@ function useSendPosition(enabled: boolean) {
   return status;
 }
 
+/**
+ * The newest announcement this phone hasn't played yet, and a function to mark it played.
+ * Remembered per phone, so it plays once even if the app was closed when it happened.
+ */
+function useUnseenEvent(gameId: number | undefined, event: GameEvent | null) {
+  const key = `thirsty:seen-event:${gameId}`;
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem(key) ?? 0));
+  useEffect(() => setSeen(Number(localStorage.getItem(key) ?? 0)), [key]);
+  const markSeen = useCallback(() => {
+    if (!event) return;
+    localStorage.setItem(key, String(event.id));
+    setSeen(event.id);
+  }, [event, key]);
+  return { unseen: event && event.id > seen ? event : null, markSeen };
+}
+
 export function PlayerPage({ name }: { name: string }) {
   const logout = useLogout();
   const { data } = useQuery({ queryKey: ['me', 'game'], queryFn: () => api<MyGame>('/me/game') });
   const game = data?.game ?? null;
   const me = data?.me;
   const gpsStatus = useSendPosition(game !== null && game.status !== 'finished');
+  const { unseen, markSeen } = useUnseenEvent(game?.id, game?.latestEvent ?? null);
 
   if (!data) return <main className="center muted">Loading…</main>;
   if (!game || !me) {
@@ -68,6 +86,7 @@ export function PlayerPage({ name }: { name: string }) {
   const weapons = me.items.map(itemByKey).filter((i): i is Weapon => i?.kind === 'weapon');
   return (
     <main className="player">
+      {unseen && <FallenOverlay event={unseen} onDone={markSeen} />}
       <header className="player-head">
         <div>
           <h1 className="title small">{game.name}</h1>
@@ -106,15 +125,8 @@ export function PlayerPage({ name }: { name: string }) {
           {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
         </p>
       </section>
-      <section className="card">
-        <h3>Tributes</h3>
-        <ul className="roster">
-          {game.tributes.map((t) => (
-            <li key={t.id} className={t.alive ? '' : 'dead'}>
-              {t.alive ? '●' : '✖'} {t.name}
-            </li>
-          ))}
-        </ul>
+      <section className="card remaining-big">
+        <strong>{game.remaining}</strong> of {game.total} tributes remain
       </section>
     </main>
   );

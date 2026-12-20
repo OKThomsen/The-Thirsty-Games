@@ -20,6 +20,16 @@ export interface GameHotspot {
 
 export type GameStatus = 'setup' | 'running' | 'finished';
 
+/** An announcement the gamemaster played: who fell since the last one, and how many remain. */
+export interface GameEvent {
+  id: number;
+  kind: 'fallen';
+  fallen: string[];
+  remaining: number;
+  total: number;
+  createdAt: string;
+}
+
 /** A game as the gamemaster and /live see it. */
 export interface GameState {
   id: number;
@@ -39,10 +49,13 @@ export interface GameState {
     maxHp: number;
     alive: boolean;
     diedAt: string | null;
+    /** Players and /live only learn of a death once it's announced. */
+    deathAnnounced: boolean;
     items: string[];
     hasTracking: boolean;
     position: Position | null;
   }[];
+  latestEvent: GameEvent | null;
 }
 
 export interface GameSummary {
@@ -86,7 +99,10 @@ export interface MyGame {
     zone: Circle;
     cornucopia: LatLng;
     hotspots: GameHotspot[];
-    tributes: { id: number; name: string; alive: boolean }[];
+    /** Tributes in the game, and how many haven't been announced as fallen. */
+    total: number;
+    remaining: number;
+    latestEvent: GameEvent | null;
   } | null;
   me?: {
     id: number;
