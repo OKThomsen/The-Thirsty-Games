@@ -154,8 +154,10 @@ export interface MyGame {
   trade?: MyTrade | null;
   /** The player's open battle, or one that ended in the last few minutes. */
   battle?: MyBattle | null;
-  /** Photos the player took at points of interest. */
+  /** Photos the player took at bars and points of interest, newest first. */
   photos?: { id: number; hotspotId: number }[];
+  /** Places where a photo is asked for before the loot opens. */
+  photoNeeded?: number[];
   me?: {
     id: number;
     hp: number;

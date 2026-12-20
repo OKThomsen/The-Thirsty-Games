@@ -1047,7 +1047,9 @@ button.big {
   border-radius: 10px;
   padding: 0.5rem 0.7rem;
 }
-.pin-cache { filter: drop-shadow(0 0 4px rgba(217,166,46,0.9)); }
+.pin-cache {
+  filter: drop-shadow(0 0 4px rgba(217, 166, 46, 0.9));
+}
 
 /* Front page and game recaps (public). */
 .button.ghost {
@@ -1241,4 +1243,9 @@ table.stats tr.survivor td {
 }
 .bar-list li.selected > input:first-child {
   border-color: var(--gold);
+}
+.place-popup {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 14rem;
 }

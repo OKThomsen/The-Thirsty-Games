@@ -6,7 +6,7 @@ import {
   type LatLng,
   type TributeStats,
 } from '@thirsty/core';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { gameHotspots, tributes } from '../db/schema.js';
 import { atBar, type Db } from './places.js';
 
@@ -52,21 +52,35 @@ export async function trackMovement(
       }
     }
   }
-  const bars = await db
+  const places = await db
     .select({
       id: gameHotspots.id,
+      kind: gameHotspots.kind,
       lat: gameHotspots.lat,
       lng: gameHotspots.lng,
       radiusM: gameHotspots.radiusM,
     })
     .from(gameHotspots)
-    .where(and(eq(gameHotspots.gameId, tribute.gameId), eq(gameHotspots.kind, 'bar')));
+    .where(eq(gameHotspots.gameId, tribute.gameId));
+  const here = places.filter((p) => atBar(spot, p));
+  // Only bars count for "bars visited".
   const visited = stats.bars ?? [];
-  const fresh = bars.filter((b) => !visited.includes(b.id) && atBar(spot, b)).map((b) => b.id);
+  const fresh = here.filter((p) => p.kind === 'bar' && !visited.includes(p.id)).map((p) => p.id);
   if (fresh.length > 0) change.bars = [...visited, ...fresh];
-  if (Object.keys(change).length === 0) return;
+  // Where they are now, and since when: arriving after a restock asks for a new photo.
+  const stillThere = here.find((p) => p.id === tribute.atPlace?.hotspotId);
+  const place = stillThere ?? here[0];
+  const moved = (place?.id ?? null) !== (tribute.atPlace?.hotspotId ?? null);
+  if (Object.keys(change).length === 0 && !moved) return;
   await db
     .update(tributes)
-    .set({ stats: sql`${tributes.stats} || ${JSON.stringify(change)}::jsonb` })
+    .set({
+      ...(Object.keys(change).length > 0
+        ? { stats: sql`${tributes.stats} || ${JSON.stringify(change)}::jsonb` }
+        : {}),
+      ...(moved
+        ? { atPlace: place ? { hotspotId: place.id, since: new Date().toISOString() } : null }
+        : {}),
+    })
     .where(eq(tributes.id, tribute.id));
 }

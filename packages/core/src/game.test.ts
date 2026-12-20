@@ -6,6 +6,8 @@ import {
   giveItem,
   hasRoomFor,
   LOOT_TABLE,
+  addedItems,
+  photoNeeded,
   presetLoot,
   RANDOM_ITEM,
   rollItems,
@@ -72,6 +74,26 @@ describe('preset bar loot', () => {
 
   it('allows an empty bar', () => {
     expect(startingStock([])).toEqual([]);
+  });
+});
+
+describe('photos before loot', () => {
+  it('asks for a first photo', () => {
+    expect(photoNeeded(null, null, null)).toBe(true);
+  });
+  it('does not ask again until a restock', () => {
+    expect(photoNeeded(100, null, 50)).toBe(false);
+    expect(photoNeeded(100, 80, 200)).toBe(false);
+  });
+  it('asks again after a restock only if they came back after it', () => {
+    // Stood there through the airdrop.
+    expect(photoNeeded(100, 150, 90)).toBe(false);
+    // Left and came back after the airdrop.
+    expect(photoNeeded(100, 150, 160)).toBe(true);
+  });
+  it('finds what was added to a pile', () => {
+    expect(addedItems(['bread', 'knife'], ['knife', 'bread', 'bread'])).toEqual(['bread']);
+    expect(addedItems(['bread', 'knife'], ['knife'])).toEqual([]);
   });
 });
 

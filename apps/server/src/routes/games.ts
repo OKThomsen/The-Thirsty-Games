@@ -7,6 +7,7 @@ import {
   rollItems,
   itemByKey,
   STOCK_KEYS,
+  addedItems,
   DEFAULT_POI_TASK,
   startingStock,
   MIN_ZONE_RADIUS_M,
@@ -34,6 +35,7 @@ import {
 import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
+import { trackMovement } from '../games/stats.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams, latLngSchema } from './schemas.js';
 
@@ -382,9 +384,15 @@ export const gameRoutes: FastifyPluginAsync<{
       },
     },
     async (request, reply) => {
+      const [before] = await db
+        .select({ stock: gameHotspots.stock })
+        .from(gameHotspots)
+        .where(eq(gameHotspots.id, request.params.hotspotId));
+      // Adding items is a restock: players coming back are asked for a new photo.
+      const restocked = before && addedItems(before.stock, request.body.stock).length > 0;
       const [bar] = await db
         .update(gameHotspots)
-        .set({ stock: request.body.stock })
+        .set({ stock: request.body.stock, ...(restocked ? { restockedAt: new Date() } : {}) })
         .where(
           and(
             eq(gameHotspots.id, request.params.hotspotId),
@@ -619,6 +627,9 @@ export const gameRoutes: FastifyPluginAsync<{
         )
         .returning();
       if (!t) return reply.code(404).send({ error: 'not_found' });
+      // Counts as arriving at (or leaving) a bar, like a real position.
+      if (game.status === 'running' && t.alive)
+        await trackMovement(db, t, { lat, lng, accuracyM: 5 });
       hub.position({
         type: 'position',
         gameId: t.gameId,
@@ -672,7 +683,7 @@ export const gameRoutes: FastifyPluginAsync<{
         const drop = JSON.stringify(rollItems(request.body.count));
         await db
           .update(gameHotspots)
-          .set({ stock: sql`${gameHotspots.stock} || ${drop}::jsonb` })
+          .set({ stock: sql`${gameHotspots.stock} || ${drop}::jsonb`, restockedAt: new Date() })
           .where(eq(gameHotspots.id, bar.id));
       }
       const restocked = bars;

@@ -62,12 +62,19 @@ locally and on the hosted site alike. In testing mode:
   tributes without a position wait at the cornucopia.
 - The game is left off the public front page.
 
+## Photos at bars and points of interest
+
+Arriving at a bar, a player is asked for a photo with a drink in their hand before the loot
+opens (nothing checks it). They are asked again only if the place was restocked (an airdrop, or
+the gamemaster adding items) since their last photo there **and** they left and came back.
+Tapping a place on the map shows its photo task. Every photo is kept.
+
 ## Points of interest
 
 Besides bars, an arena can have **📸 points of interest** (the arena editor's second tool). Each
 has a photo task ("A selfie with the statue") and preset loot like a bar. A player standing there
 takes the photo with their phone camera (shrunk on the phone, then uploaded); that unlocks the
-items lying there. One photo per player and place (a retake replaces it). The gamemaster sees
+items lying there. The gamemaster sees
 every photo on the game page; once a game is over they appear in its public recap. Photos are
 kept in the `photos` Docker volume (`PHOTOS_DIR`).
 

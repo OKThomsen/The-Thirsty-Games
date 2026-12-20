@@ -138,3 +138,32 @@ export const CACHE_VISIBLE_M = 20;
 export const CACHE_MERGE_M = 5;
 /** How long the winner of a fight has to loot the fallen before the rest is left behind. */
 export const LOOT_WINDOW_MS = 10 * 60 * 1000;
+
+/** What a bar asks for before its loot opens; points of interest set their own task. */
+export const BAR_PHOTO_TASK = 'Take a photo with a drink in your hand 🍻';
+
+/**
+ * Whether a tribute must take a photo at a place before taking its items (times in ms): when they
+ * have none there yet, or when it was restocked after their last photo and they arrived after the
+ * restock (left and came back). Standing there through a restock doesn't ask again.
+ */
+export function photoNeeded(
+  lastPhotoAt: number | null,
+  restockedAt: number | null,
+  arrivedAt: number | null,
+): boolean {
+  if (lastPhotoAt === null) return true;
+  if (restockedAt === null || restockedAt <= lastPhotoAt) return false;
+  return arrivedAt !== null && arrivedAt >= restockedAt;
+}
+
+/** The items in `after` that weren't in `before` (counting duplicates). */
+export function addedItems(before: readonly string[], after: readonly string[]): string[] {
+  const left = [...before];
+  return after.filter((key) => {
+    const i = left.indexOf(key);
+    if (i === -1) return true;
+    left.splice(i, 1);
+    return false;
+  });
+}

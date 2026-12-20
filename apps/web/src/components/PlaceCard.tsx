@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { BAR_PHOTO_TASK } from '@thirsty/core';
 import { useRef, useState } from 'react';
 import { errorText } from '../format';
 import type { GameHotspot } from '../types';
@@ -26,18 +27,22 @@ async function shrink(file: File): Promise<Blob> {
 }
 
 /**
- * At a point of interest: take the photo the task asks for, which unlocks the items lying here.
- * A retake replaces the photo.
+ * At a bar or point of interest: take the photo it asks for (a drink in hand at bars), which
+ * unlocks the items lying here. Nothing checks the picture.
  */
-export function PoiCard({
+export function PlaceCard({
   place,
   photoId,
+  needed,
   items,
   busy,
   onTake,
 }: {
   place: GameHotspot;
+  /** The player's latest photo here. */
   photoId: number | null;
+  /** Whether a (new) photo must be taken before the items open. */
+  needed: boolean;
   items: string[];
   busy: boolean;
   onTake: (item: string, swap?: string) => void;
@@ -84,20 +89,29 @@ export function PoiCard({
         }}
       />
       <button
-        className={photoId === null ? 'primary' : 'small'}
+        className={needed ? 'primary' : 'small'}
         disabled={uploading}
         onClick={() => input.current?.click()}
       >
-        {uploading ? 'Uploading…' : photoId === null ? '📸 Take the photo' : '📸 Retake'}
+        {uploading ? 'Uploading…' : needed ? '📸 Take the photo' : '📸 Another photo'}
       </button>
     </>
   );
 
-  if (photoId === null) {
+  const poi = place.kind === 'poi';
+  const icon = poi ? '📸' : '🍺';
+  const className = poi ? 'at-poi' : 'at-bar';
+
+  if (needed) {
     return (
-      <section className="card at-poi">
-        <h3>📸 You are at {place.name}</h3>
-        <p className="poi-task">{place.task}</p>
+      <section className={`card ${className}`}>
+        <h3>
+          {icon} You are at {place.name}
+        </h3>
+        <p className="poi-task">{poi ? place.task : BAR_PHOTO_TASK}</p>
+        {photoId !== null && (
+          <p className="muted small">New loot has arrived since your last photo here.</p>
+        )}
         {place.stock.length > 0 ? (
           <>
             <p className="muted small">Take the photo to unlock what lies here:</p>
@@ -118,20 +132,23 @@ export function PoiCard({
 
   return (
     <LootPile
-      className="at-poi"
-      title={`📸 You are at ${place.name}`}
+      className={className}
+      title={`${icon} You are at ${place.name}`}
       empty="Nothing left here. Wait for an airdrop."
       stock={place.stock}
       items={items}
       busy={busy}
       onTake={onTake}
     >
+      {' '}
       <div className="row">
-        <img
-          className="poi-thumb"
-          src={`/api/photos/${photoId}`}
-          alt={`Your photo at ${place.name}`}
-        />
+        {photoId !== null && (
+          <img
+            className="poi-thumb"
+            src={`/api/photos/${photoId}`}
+            alt={`Your photo at ${place.name}`}
+          />
+        )}
         <span className="small">✓ Photo taken</span>
         {camera}
       </div>

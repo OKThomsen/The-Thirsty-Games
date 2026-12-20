@@ -24,7 +24,7 @@ import {
   Zone,
 } from '../components/GameMap';
 import { LootPile } from '../components/BarLoot';
-import { PoiCard } from '../components/PoiCard';
+import { PlaceCard } from '../components/PlaceCard';
 import { StartTrade, TradePanel, type TradeInput } from '../components/Trade';
 import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
 import { HpBar } from '../components/HpBar';
@@ -414,26 +414,11 @@ export function PlayerPage({ name }: { name: string }) {
           />
         ))}
 
-      {me.alive && atBar?.kind === 'poi' && (
-        <PoiCard
+      {me.alive && atBar && (
+        <PlaceCard
           place={atBar}
-          photoId={data.photos?.find((p) => p.hotspotId === atBar.id)?.id ?? null}
-          items={me.items}
-          busy={act.isPending}
-          onTake={(item, swap) =>
-            act.mutate({
-              path: 'take',
-              body: { hotspotId: atBar.id, item, ...(swap ? { swap } : {}) },
-            })
-          }
-        />
-      )}
-      {me.alive && atBar && atBar.kind !== 'poi' && (
-        <LootPile
-          className="at-bar"
-          title={`🍺 You are at ${atBar.name}`}
-          empty="Nothing left here. Wait for an airdrop."
-          stock={atBar.stock}
+          photoId={data.photos?.find((ph) => ph.hotspotId === atBar.id)?.id ?? null}
+          needed={data.photoNeeded?.includes(atBar.id) ?? false}
           items={me.items}
           busy={act.isPending}
           onTake={(item, swap) =>

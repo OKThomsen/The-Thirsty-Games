@@ -130,6 +130,8 @@ export const gameHotspots = pgTable(
       .default('bar'),
     /** Points of interest: what the photo should show. */
     task: text('task'),
+    /** When items were last added (airdrop, gamemaker): players coming back are asked for a new photo. */
+    restockedAt: timestamp('restocked_at', { withTimezone: true }),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -151,6 +153,8 @@ export const tributes = pgTable(
     diedAt: timestamp('died_at', { withTimezone: true }),
     /** How they died, for the recap. */
     death: jsonb('death').$type<Death>(),
+    /** The bar or point of interest they're at, and since when (from their positions). */
+    atPlace: jsonb('at_place').$type<{ hotspotId: number; since: string }>(),
     /** Counters for the recap (walked, bars visited, healed…). */
     stats: jsonb('stats').$type<TributeStats>().notNull().default({}),
     /** When the gamemaster announced the death. Until then players and /live think they're alive. */
@@ -336,7 +340,7 @@ export const gameTrades = pgTable(
   (t) => [index('game_trades_game').on(t.gameId)],
 );
 
-/** A photo a tribute took at a point of interest; one per tribute and place (a retake replaces it). */
+/** A photo a tribute took at a bar (with a drink) or a point of interest. All are kept. */
 export const gamePhotos = pgTable(
   'game_photos',
   {
@@ -358,6 +362,6 @@ export const gamePhotos = pgTable(
   },
   (t) => [
     index('game_photos_game').on(t.gameId),
-    uniqueIndex('game_photos_place_tribute').on(t.hotspotId, t.tributeId),
+    index('game_photos_place_tribute').on(t.hotspotId, t.tributeId),
   ],
 );

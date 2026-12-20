@@ -1,5 +1,5 @@
 import { itemByKey, slotOf, takeItem, validDice, withoutItem } from '@thirsty/core';
-import { and, asc, count, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
@@ -11,7 +11,8 @@ import {
   tributes,
   users,
 } from '../db/schema.js';
-import { contentType, mediaName, removeMedia, saveUpload } from '../media.js';
+import { contentType, mediaName, saveUpload } from '../media.js';
+import { photoNeededAt, photosNeeded } from '../games/photos.js';
 import {
   act,
   challenge,
@@ -134,11 +135,14 @@ export const playerRoutes: FastifyPluginAsync<{
       },
       battle: await myBattle(db, game.id, tribute),
       trade: await myTrade(db, game.id, tribute.id),
-      // The photos this tribute has taken at points of interest.
+      // The photos this tribute has taken, newest first.
       photos: await db
         .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId })
         .from(gamePhotos)
-        .where(eq(gamePhotos.tributeId, tribute.id)),
+        .where(eq(gamePhotos.tributeId, tribute.id))
+        .orderBy(desc(gamePhotos.id)),
+      // Where a photo is asked for before the loot opens.
+      photoNeeded: await photosNeeded(db, tribute),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -255,14 +259,8 @@ export const playerRoutes: FastifyPluginAsync<{
           if (!bar) return { error: 'not_found' } as const;
           const where = barCheck(tribute, bar);
           if (where) return { error: where } as const;
-          // A point of interest gives up its items only to those who took the photo.
-          if (bar.kind === 'poi') {
-            const [photo] = await tx
-              .select({ id: gamePhotos.id })
-              .from(gamePhotos)
-              .where(and(eq(gamePhotos.hotspotId, bar.id), eq(gamePhotos.tributeId, tribute.id)));
-            if (!photo) return { error: 'photo_first' } as const;
-          }
+          // Bars (a drink in hand) and points of interest open after a photo.
+          if (await photoNeededAt(tx, tribute, bar)) return { error: 'photo_first' } as const;
           pile = bar.stock;
           save = (stock) =>
             tx.update(gameHotspots).set({ stock }).where(eq(gameHotspots.id, bar.id));
@@ -350,8 +348,8 @@ export const playerRoutes: FastifyPluginAsync<{
   );
 
   /**
-   * A photo at a point of interest the tribute is at (the raw image as the body). Unlocks the items
-   * lying there; taking another replaces it.
+   * A photo at the bar or point of interest the tribute is at (the raw image as the body). Unlocks
+   * the items lying there. Every photo is kept.
    */
   app.put<{ Params: { hotspotId: number } }>(
     '/me/photos/:hotspotId',
@@ -374,7 +372,7 @@ export const playerRoutes: FastifyPluginAsync<{
         .where(
           and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, game.id)),
         );
-      if (place?.kind !== 'poi') return reply.code(404).send({ error: 'not_found' });
+      if (!place) return reply.code(404).send({ error: 'not_found' });
       const where = barCheck(tribute, place);
       if (where) return reply.code(409).send({ error: where });
       const type = contentType(request);
@@ -384,19 +382,10 @@ export const playerRoutes: FastifyPluginAsync<{
       const size = await saveUpload(request.raw, photosDir, file, MAX_PHOTO_BYTES);
       if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
       if (size === 'empty') return reply.code(400).send({ error: 'empty' });
-      const [old] = await db
-        .select({ file: gamePhotos.file })
-        .from(gamePhotos)
-        .where(and(eq(gamePhotos.hotspotId, place.id), eq(gamePhotos.tributeId, tribute.id)));
       const [photo] = await db
         .insert(gamePhotos)
         .values({ gameId: game.id, hotspotId: place.id, tributeId: tribute.id, file, type, size })
-        .onConflictDoUpdate({
-          target: [gamePhotos.hotspotId, gamePhotos.tributeId],
-          set: { file, type, size, createdAt: new Date() },
-        })
         .returning({ id: gamePhotos.id });
-      if (old) await removeMedia(photosDir, old.file);
       hub.gameChanged(game.id);
       return { id: photo!.id };
     },

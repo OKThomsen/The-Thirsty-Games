@@ -1,5 +1,5 @@
 import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
-import { ODENSE } from '@thirsty/core';
+import { BAR_PHOTO_TASK, ODENSE } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -7,6 +7,7 @@ import {
   Circle,
   MapContainer,
   Marker,
+  Popup,
   TileLayer,
   Tooltip,
   useMap,
@@ -114,6 +115,7 @@ export function Bars({
     lng: number;
     radiusM: number;
     stock?: string[];
+    task?: string | null;
   }[];
 }) {
   return (
@@ -131,6 +133,22 @@ export function Bars({
               {h.stock !== undefined &&
                 ` · ${h.stock.length} item${h.stock.length === 1 ? '' : 's'}`}
             </Tooltip>
+            {/* Tap for details: phones can't hover. */}
+            <Popup offset={[0, -8]}>
+              <div className="place-popup">
+                <strong>
+                  {h.kind === 'poi' ? '📸' : '🍺'} {h.name}
+                </strong>
+                <div className="poi-task">{h.kind === 'poi' ? h.task : BAR_PHOTO_TASK}</div>
+                {h.stock !== undefined && (
+                  <div className="muted small">
+                    {h.stock.length === 0
+                      ? 'Nothing lies here right now.'
+                      : `${h.stock.length} item${h.stock.length === 1 ? '' : 's'} here, unlocked by the photo.`}
+                  </div>
+                )}
+              </div>
+            </Popup>
           </Marker>
         </span>
       ))}
