@@ -1,0 +1,135 @@
+import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
+import { ODENSE } from '@thirsty/core';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Circle, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import type { Position } from '../types';
+import { timeAgo } from '../format';
+
+/** Dark map tiles (CARTO, from OpenStreetMap data). */
+const TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+
+export function BaseMap({
+  children,
+  center = ODENSE,
+  zoom = 15,
+  className = 'map',
+}: {
+  children?: ReactNode;
+  center?: LatLng;
+  zoom?: number;
+  className?: string;
+}) {
+  return (
+    <MapContainer center={center} zoom={zoom} className={className} zoomControl>
+      <TileLayer url={TILES} attribution={ATTRIBUTION} subdomains="abcd" maxZoom={20} />
+      {children}
+    </MapContainer>
+  );
+}
+
+/** Zooms the map to the zone the first time it's known (and when `key` changes). */
+export function FitZone({ zone }: { zone: ZoneCircle | undefined }) {
+  const map = useMap();
+  const done = useRef(false);
+  useEffect(() => {
+    if (!zone || done.current) return;
+    done.current = true;
+    map.fitBounds(L.latLng(zone.center).toBounds(zone.radiusM * 2), { padding: [20, 20] });
+  }, [map, zone]);
+  return null;
+}
+
+export function MapClick({ onClick }: { onClick: (point: LatLng) => void }) {
+  useMapEvents({ click: (event) => onClick({ lat: event.latlng.lat, lng: event.latlng.lng }) });
+  return null;
+}
+
+const icon = (className: string, html: string, size = 30) =>
+  L.divIcon({ className: `pin ${className}`, html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+
+export const icons = {
+  bar: icon('pin-bar', '🍺'),
+  cornucopia: icon('pin-cornucopia', '🏛️', 36),
+  tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me') =>
+    L.divIcon({
+      className: `pin pin-tribute pin-${state}`,
+      html: `<span>${name.slice(0, 2).toUpperCase()}</span>`,
+      iconSize: [32, 32],
+      iconAnchor: [16, 16],
+    }),
+};
+
+export function Zone({ zone }: { zone: ZoneCircle }) {
+  return (
+    <Circle
+      center={zone.center}
+      radius={zone.radiusM}
+      pathOptions={{ color: '#d9a62e', weight: 3, fillOpacity: 0.04, dashArray: '8 6' }}
+    />
+  );
+}
+
+export function Cornucopia({ position }: { position: LatLng }) {
+  return (
+    <Marker position={position} icon={icons.cornucopia}>
+      <Tooltip direction="top" offset={[0, -14]}>Cornucopia</Tooltip>
+    </Marker>
+  );
+}
+
+export function Bars({ hotspots }: { hotspots: { id?: number; name: string; lat: number; lng: number; radiusM: number; supplies?: number }[] }) {
+  return (
+    <>
+      {hotspots.map((h, i) => (
+        <span key={h.id ?? i}>
+          <Circle center={h} radius={h.radiusM} pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }} />
+          <Marker position={h} icon={icons.bar}>
+            <Tooltip direction="top" offset={[0, -12]}>
+              {h.name}
+              {h.supplies !== undefined && ` · ${h.supplies} supplies`}
+            </Tooltip>
+          </Marker>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** A position older than this is drawn faded. */
+export const STALE_MS = 5 * 60 * 1000;
+
+export function TributeMarker({
+  name,
+  position,
+  alive,
+  me = false,
+}: {
+  name: string;
+  position: Position;
+  alive: boolean;
+  me?: boolean;
+}) {
+  const stale = Date.now() - new Date(position.seenAt).getTime() > STALE_MS;
+  const state = !alive ? 'dead' : me ? 'me' : stale ? 'stale' : 'alive';
+  return (
+    <>
+      {position.accuracyM !== null && position.accuracyM > 15 && (
+        <Circle
+          center={position}
+          radius={position.accuracyM}
+          pathOptions={{ color: '#6fb3ff', weight: 0, fillOpacity: 0.12 }}
+        />
+      )}
+      <Marker position={position} icon={icons.tribute(name, state)} zIndexOffset={1000}>
+        <Tooltip direction="top" offset={[0, -14]}>
+          {name} · {timeAgo(position.seenAt)}
+          {position.battery !== null && ` · 🔋${position.battery}%`}
+        </Tooltip>
+      </Marker>
+    </>
+  );
+}

@@ -1,0 +1,182 @@
+import { circleWithin, MIN_ZONE_RADIUS_M, type Circle as ZoneCircle } from '@thirsty/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Circle } from 'react-leaflet';
+import { useNavigate, useParams } from 'react-router';
+import { api, ApiError } from '../../api';
+import { Bars, BaseMap, Cornucopia, FitZone, MapClick, TributeMarker, Zone } from '../../components/GameMap';
+import { HpBar } from '../../components/HpBar';
+import { errorText, itemName, timeAgo } from '../../format';
+import type { GameState, UserAccount } from '../../types';
+
+function errorOf(error: unknown) {
+  const code = error instanceof ApiError ? error.code : undefined;
+  return (code && errorText[code]) ?? 'Something went wrong.';
+}
+
+/** Running one game: tributes, start/finish, the live map and shrinking the zone. */
+export function GamePage() {
+  const id = Number(useParams().id);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const game = useQuery({ queryKey: ['game', id], queryFn: () => api<GameState>(`/games/${id}`) });
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api<UserAccount[]>('/users') });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['game', id] });
+  const action = useMutation({
+    mutationFn: ({ path, method = 'POST', body }: { path: string; method?: string; body?: unknown }) =>
+      api(`/games/${id}${path}`, { method, body }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/games/${id}`, { method: 'DELETE' }),
+    onSuccess: () => navigate('/gm'),
+  });
+  const [addUser, setAddUser] = useState('');
+  const [newZone, setNewZone] = useState<ZoneCircle | null>(null);
+  const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
+
+  const state = game.data;
+  if (!state) return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
+
+  const inGame = new Set(state.tributes.map((t) => t.userId));
+  const addable = users.data?.filter((u) => u.status === 'active' && !inGame.has(u.id)) ?? [];
+  const zoneValid = newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && circleWithin(newZone, state.zone);
+  const alive = state.tributes.filter((t) => t.alive).length;
+
+  return (
+    <main className="editor">
+      <aside className="editor-side">
+        <h1 className="no-margin">{state.name}</h1>
+        <p>
+          <span className={`badge status-${state.status}`}>{state.status}</span>{' '}
+          <span className="muted">
+            {alive} of {state.tributes.length} alive
+          </span>
+        </p>
+        <div className="row">
+          {state.status === 'setup' && (
+            <button className="primary" disabled={state.tributes.length === 0} onClick={() => action.mutate({ path: '/start' })}>
+              ▶ Start the games
+            </button>
+          )}
+          {state.status === 'running' &&
+            (confirm === 'finish' ? (
+              <>
+                <button className="danger" onClick={() => action.mutate({ path: '/finish' })}>End the game</button>
+                <button onClick={() => setConfirm(null)}>Cancel</button>
+              </>
+            ) : (
+              <button onClick={() => setConfirm('finish')}>■ End game</button>
+            ))}
+          {confirm === 'delete' ? (
+            <>
+              <button className="danger" onClick={() => remove.mutate()}>Delete for good</button>
+              <button onClick={() => setConfirm(null)}>Cancel</button>
+            </>
+          ) : (
+            <button className="ghost" onClick={() => setConfirm('delete')}>Delete game</button>
+          )}
+        </div>
+        {action.isError && <p className="error">{errorOf(action.error)}</p>}
+
+        {state.status !== 'finished' && (
+          <section className="card tight">
+            <h3>Shrink the zone</h3>
+            {newZone === null ? (
+              <button onClick={() => setNewZone({ center: state.zone.center, radiusM: Math.round(state.zone.radiusM * 0.6) })}>
+                ⭕ Plan a smaller zone
+              </button>
+            ) : (
+              <>
+                <p className="muted small">Click the map to move the new centre. It must fit inside the current zone.</p>
+                <label>
+                  New radius: {newZone.radiusM} m
+                  <input
+                    type="range"
+                    min={MIN_ZONE_RADIUS_M}
+                    max={Math.round(state.zone.radiusM)}
+                    step={10}
+                    value={newZone.radiusM}
+                    onChange={(e) => setNewZone({ ...newZone, radiusM: Number(e.target.value) })}
+                  />
+                </label>
+                <div className="row">
+                  <button
+                    className="primary"
+                    disabled={!zoneValid}
+                    onClick={() => action.mutate({ path: '/zone', body: newZone }, { onSuccess: () => setNewZone(null) })}
+                  >
+                    Shrink now
+                  </button>
+                  <button onClick={() => setNewZone(null)}>Cancel</button>
+                </div>
+                {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
+              </>
+            )}
+          </section>
+        )}
+
+        <h3>Tributes</h3>
+        {state.status !== 'finished' && (
+          <div className="row">
+            <select value={addUser} onChange={(e) => setAddUser(e.target.value)}>
+              <option value="">Add an approved player…</option>
+              {addable.map((u) => (
+                <option key={u.id} value={u.id}>{u.displayName}</option>
+              ))}
+            </select>
+            <button
+              disabled={!addUser}
+              onClick={() =>
+                action.mutate({ path: '/tributes', body: { userId: Number(addUser) } }, { onSuccess: () => setAddUser('') })
+              }
+            >
+              Add
+            </button>
+          </div>
+        )}
+        <ul className="tribute-list">
+          {state.tributes.map((t) => (
+            <li key={t.id} className={t.alive ? '' : 'dead'}>
+              <div className="row spread">
+                <strong>{t.alive ? t.name : `✖ ${t.name}`}</strong>
+                {state.status === 'setup' && (
+                  <button className="ghost small" onClick={() => action.mutate({ path: `/tributes/${t.id}`, method: 'DELETE' })}>
+                    Remove
+                  </button>
+                )}
+              </div>
+              <HpBar hp={t.hp} maxHp={t.maxHp} />
+              <div className="muted small">
+                {t.items.length > 0 ? t.items.map(itemName).join(', ') : 'No items'}
+                {' · '}
+                {t.position
+                  ? `seen ${timeAgo(t.position.seenAt)} via ${t.position.source}${t.position.battery !== null ? ` · 🔋${t.position.battery}%` : ''}`
+                  : 'no position yet'}
+              </div>
+            </li>
+          ))}
+          {state.tributes.length === 0 && <li className="muted">No tributes yet.</li>}
+        </ul>
+        <p className="muted small">Coming next: airdrops at bars, sponsor gifts, hazards, battles.</p>
+      </aside>
+      <BaseMap className="map editor-map">
+        <FitZone zone={state.zone} />
+        {newZone && <MapClick onClick={(center) => setNewZone({ ...newZone, center })} />}
+        <Zone zone={state.zone} />
+        {newZone && (
+          <Circle
+            center={newZone.center}
+            radius={newZone.radiusM}
+            pathOptions={{ color: zoneValid ? '#e04a3a' : '#888', weight: 3, fillOpacity: 0.08 }}
+          />
+        )}
+        <Cornucopia position={state.cornucopia} />
+        <Bars hotspots={state.hotspots} />
+        {state.tributes.map(
+          (t) => t.position && <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />,
+        )}
+      </BaseMap>
+    </main>
+  );
+}

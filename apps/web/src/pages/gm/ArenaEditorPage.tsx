@@ -1,0 +1,199 @@
+import { DEFAULT_HOTSPOT_RADIUS_M, MIN_ZONE_RADIUS_M, ODENSE, type ArenaLayout, type LatLng } from '@thirsty/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type L from 'leaflet';
+import { useEffect, useState } from 'react';
+import { Circle, Marker, Tooltip } from 'react-leaflet';
+import { useNavigate, useParams } from 'react-router';
+import { api } from '../../api';
+import { BaseMap, FitZone, icons, MapClick, Zone } from '../../components/GameMap';
+import type { Arena } from '../../types';
+
+type Tool = 'bar' | 'zone' | 'cornucopia';
+type Draft = ArenaLayout & { name: string };
+
+const blank: Draft = {
+  name: '',
+  zone: { center: ODENSE, radiusM: 1200 },
+  cornucopia: ODENSE,
+  hotspots: [],
+};
+
+const toLatLng = (event: L.LeafletEvent): LatLng => {
+  const { lat, lng } = (event.target as L.Marker).getLatLng();
+  return { lat, lng };
+};
+
+const TOOL_HELP: Record<Tool, string> = {
+  bar: 'Click the map to add a bar. Drag pins to move them.',
+  zone: 'Click the map to move the centre of the play zone.',
+  cornucopia: 'Click the map to place the cornucopia (where the game starts).',
+};
+
+/** Design an arena: the play zone, the cornucopia and the bars (hotspots). */
+export function ArenaEditorPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const existing = useQuery({
+    queryKey: ['arena', id],
+    queryFn: () => api<Arena>(`/arenas/${id}`),
+    enabled: id !== undefined,
+  });
+  const [draft, setDraft] = useState<Draft | null>(id === undefined ? blank : null);
+  const [tool, setTool] = useState<Tool>('bar');
+  const [dirty, setDirty] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (existing.data && !draft) {
+      const { name, zone, cornucopia, hotspots } = existing.data;
+      setDraft({ name, zone, cornucopia, hotspots });
+    }
+  }, [existing.data, draft]);
+
+  const save = useMutation({
+    mutationFn: (body: Draft) =>
+      id === undefined
+        ? api<Arena>('/arenas', { method: 'POST', body })
+        : api<Arena>(`/arenas/${id}`, { method: 'PUT', body }),
+    onSuccess: (arena) => {
+      setDirty(false);
+      void queryClient.invalidateQueries({ queryKey: ['arenas'] });
+      queryClient.setQueryData(['arena', String(arena.id)], arena);
+      if (id === undefined) void navigate(`/gm/arenas/${arena.id}`, { replace: true });
+    },
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/arenas/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['arenas'] });
+      void navigate('/gm/arenas');
+    },
+  });
+
+  if (!draft) return <main className="page muted">Loading…</main>;
+
+  const update = (change: Partial<Draft>) => {
+    setDraft({ ...draft, ...change });
+    setDirty(true);
+  };
+  const updateBar = (index: number, change: Partial<Draft['hotspots'][number]>) =>
+    update({ hotspots: draft.hotspots.map((h, i) => (i === index ? { ...h, ...change } : h)) });
+
+  const onMapClick = (point: LatLng) => {
+    if (tool === 'bar') {
+      update({
+        hotspots: [
+          ...draft.hotspots,
+          { name: `Bar ${draft.hotspots.length + 1}`, position: point, radiusM: DEFAULT_HOTSPOT_RADIUS_M },
+        ],
+      });
+    } else if (tool === 'zone') {
+      update({ zone: { ...draft.zone, center: point } });
+    } else {
+      update({ cornucopia: point });
+    }
+  };
+
+  return (
+    <main className="editor">
+      <aside className="editor-side">
+        <input
+          className="title-input"
+          placeholder="Arena name, e.g. Odense centrum"
+          value={draft.name}
+          onChange={(e) => update({ name: e.target.value })}
+        />
+        <div className="tools">
+          {(['bar', 'zone', 'cornucopia'] as const).map((t) => (
+            <button key={t} className={tool === t ? 'primary' : ''} onClick={() => setTool(t)}>
+              {t === 'bar' ? '🍺 Add bars' : t === 'zone' ? '⭕ Zone centre' : '🏛️ Cornucopia'}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{TOOL_HELP[tool]}</p>
+        <label>
+          Zone radius: {Math.round(draft.zone.radiusM)} m
+          <input
+            type="range"
+            min={MIN_ZONE_RADIUS_M * 4}
+            max={5000}
+            step={50}
+            value={draft.zone.radiusM}
+            onChange={(e) => update({ zone: { ...draft.zone, radiusM: Number(e.target.value) } })}
+          />
+        </label>
+        <h3>Bars ({draft.hotspots.length})</h3>
+        <ul className="bar-list">
+          {draft.hotspots.map((h, i) => (
+            <li key={i}>
+              <input value={h.name} onChange={(e) => updateBar(i, { name: e.target.value })} />
+              <input
+                type="number"
+                min={5}
+                max={500}
+                value={h.radiusM}
+                title="Check-in radius in metres"
+                onChange={(e) => updateBar(i, { radiusM: Number(e.target.value) })}
+              />
+              <span className="muted small">m</span>
+              <button
+                className="ghost"
+                title="Remove bar"
+                onClick={() => update({ hotspots: draft.hotspots.filter((_, j) => j !== i) })}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button
+            className="primary"
+            disabled={!draft.name.trim() || save.isPending || (!dirty && id !== undefined)}
+            onClick={() => save.mutate({ ...draft, name: draft.name.trim() })}
+          >
+            {save.isPending ? 'Saving…' : dirty || id === undefined ? 'Save arena' : 'Saved'}
+          </button>
+          {id !== undefined &&
+            (confirmDelete ? (
+              <>
+                <button className="danger" onClick={() => remove.mutate()}>Delete for good</button>
+                <button onClick={() => setConfirmDelete(false)}>Cancel</button>
+              </>
+            ) : (
+              <button className="ghost" onClick={() => setConfirmDelete(true)}>Delete arena</button>
+            ))}
+        </div>
+        {save.isError && <p className="error">Saving failed. Check that every bar has a name.</p>}
+        <p className="muted small">Editing an arena doesn't change games already made from it.</p>
+      </aside>
+      <BaseMap className="map editor-map">
+        <FitZone zone={id === undefined ? undefined : draft.zone} />
+        <MapClick onClick={onMapClick} />
+        <Zone zone={draft.zone} />
+        <Marker
+          position={draft.cornucopia}
+          icon={icons.cornucopia}
+          draggable
+          eventHandlers={{ dragend: (e) => update({ cornucopia: toLatLng(e) }) }}
+        >
+          <Tooltip direction="top" offset={[0, -14]}>Cornucopia</Tooltip>
+        </Marker>
+        {draft.hotspots.map((h, i) => (
+          <span key={i}>
+            <Circle center={h.position} radius={h.radiusM} pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }} />
+            <Marker
+              position={h.position}
+              icon={icons.bar}
+              draggable
+              eventHandlers={{ dragend: (e) => updateBar(i, { position: toLatLng(e) }) }}
+            >
+              <Tooltip direction="top" offset={[0, -12]} permanent>{h.name}</Tooltip>
+            </Marker>
+          </span>
+        ))}
+      </BaseMap>
+    </main>
+  );
+}
