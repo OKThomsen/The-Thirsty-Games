@@ -3,6 +3,7 @@ import {
   DEFAULT_WEAPON,
   distanceM,
   giveItem,
+  rollItems,
   itemByKey,
   ITEMS,
   MIN_ZONE_RADIUS_M,
@@ -79,6 +80,7 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
               lat: h.position.lat,
               lng: h.position.lng,
               radiusM: Math.round(h.radiusM),
+              stock: rollItems(STARTING_STOCK),
             })),
           );
         }
@@ -363,19 +365,19 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     },
   );
 
-  /** Restocks bars: adds supplies and starts a new wave, so every tribute may search them again. */
-  app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; supplies: number } }>(
+  /** Restocks bars: drops `count` random items at each. Everyone hears where. */
+  app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; count: number } }>(
     '/games/:id/airdrop',
     {
       schema: {
         params: idParams,
         body: {
           type: 'object',
-          required: ['hotspotIds', 'supplies'],
+          required: ['hotspotIds', 'count'],
           additionalProperties: false,
           properties: {
             hotspotIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'integer', minimum: 1 } },
-            supplies: { type: 'integer', minimum: 1, maximum: 50 },
+            count: { type: 'integer', minimum: 1, maximum: 20 },
           },
         },
       },
@@ -384,14 +386,19 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       const gameId = request.params.id;
       const game = await runningGame(gameId, reply);
       if (!game) return;
-      const restocked = await db
-        .update(gameHotspots)
-        .set({
-          supplies: sql`${gameHotspots.supplies} + ${request.body.supplies}`,
-          wave: sql`${gameHotspots.wave} + 1`,
-        })
-        .where(and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)))
-        .returning({ name: gameHotspots.name });
+      const bars = await db
+        .select({ id: gameHotspots.id, name: gameHotspots.name })
+        .from(gameHotspots)
+        .where(and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)));
+      // Each bar gets its own random items.
+      for (const bar of bars) {
+        const drop = JSON.stringify(rollItems(request.body.count));
+        await db
+          .update(gameHotspots)
+          .set({ stock: sql`${gameHotspots.stock} || ${drop}::jsonb` })
+          .where(eq(gameHotspots.id, bar.id));
+      }
+      const restocked = bars;
       if (restocked.length === 0) return reply.code(404).send({ error: 'not_found' });
       const names = restocked.map((h) => h.name).sort();
       await db.insert(gameEvents).values({
@@ -544,6 +551,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     return best?.name ?? null;
   }
 };
+
+/** Random items each bar starts a game with. */
+const STARTING_STOCK = 3;
 
 /** "5 minutes", "1 minute", "30 seconds". */
 function minutes(min: number): string {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ODENSE } from './geo.js';
-import { giveItem, LOOT_TABLE, rollLoot, withoutItem } from './loot.js';
+import { giveItem, hasRoomFor, LOOT_TABLE, rollItems, rollLoot, takeItem, withoutItem } from './loot.js';
 import { duePenalties, ZONE_INTERVAL_MIN } from './penalties.js';
 
 describe('loot', () => {
@@ -13,6 +13,25 @@ describe('loot', () => {
     expect(giveItem(['knife'], 'bow')).toEqual({ items: ['knife', 'bow'], pending: null });
     expect(giveItem(['knife', 'axe', 'bread'], 'bow')).toEqual({ items: ['knife', 'axe', 'bread'], pending: 'bow' });
     expect(giveItem(['knife', 'axe'], 'medkit').pending).toBeNull();
+  });
+
+  it('holds back a supply when the backpack is full', () => {
+    const full = ['bread', 'bread', 'bandage', 'medkit'];
+    expect(hasRoomFor(full, 'bread')).toBe(false);
+    expect(hasRoomFor(full, 'knife')).toBe(true);
+    expect(giveItem(full, 'bandage').pending).toBe('bandage');
+  });
+
+  it('takes items, swapping within the same slot only', () => {
+    expect(takeItem(['knife'], 'bow')).toEqual(['knife', 'bow']);
+    expect(takeItem(['knife', 'axe'], 'bow')).toBeNull();
+    expect(takeItem(['knife', 'axe'], 'bow', 'axe')).toEqual(['knife', 'bow']);
+    expect(takeItem(['knife', 'axe', 'bread'], 'bow', 'bread')).toBeNull();
+    expect(takeItem(['knife', 'axe'], 'bow', 'sword')).toBeNull();
+  });
+
+  it('rolls a stock of items', () => {
+    expect(rollItems(3, () => 0)).toEqual(['bread', 'bread', 'bread']);
   });
 
   it('removes one copy of an item', () => {

@@ -29,6 +29,20 @@
       "when": 1797789659948,
       "tag": "0003_zone_shrink",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797791160254,
+      "tag": "0004_bar_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797791163402,
+      "tag": "0005_drop_bar_supplies",
+      "breakpoints": true
     }
   ]
 }

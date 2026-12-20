@@ -1,6 +1,6 @@
-import { itemByKey, MAX_WEAPONS } from './items.js';
+import { BACKPACK_SLOTS, itemByKey, MAX_WEAPONS } from './items.js';
 
-/** What searching a bar can give, and how likely each is (weights, not percentages). */
+/** What bars stock, and how likely each is (weights, not percentages). */
 export const LOOT_TABLE: readonly { key: string; weight: number }[] = [
   { key: 'bread', weight: 30 },
   { key: 'bandage', weight: 25 },
@@ -24,23 +24,52 @@ export function rollLoot(random: () => number = Math.random): string {
   return LOOT_TABLE[LOOT_TABLE.length - 1]!.key;
 }
 
-export const weaponCount = (items: readonly string[]) =>
-  items.filter((key) => itemByKey(key)?.kind === 'weapon').length;
+/** `count` random items: a bar's stock, or an airdrop. */
+export function rollItems(count: number, random: () => number = Math.random): string[] {
+  return Array.from({ length: count }, () => rollLoot(random));
+}
+
+/** Where an item is carried: weapons in the hands, everything else in the backpack. */
+export type Slot = 'hands' | 'backpack';
+
+export const slotOf = (key: string): Slot => (itemByKey(key)?.kind === 'weapon' ? 'hands' : 'backpack');
+
+export const SLOT_SIZE: Record<Slot, number> = { hands: MAX_WEAPONS, backpack: BACKPACK_SLOTS };
+
+/** The items carried in one slot. */
+export const inSlot = (items: readonly string[], slot: Slot) => items.filter((key) => slotOf(key) === slot);
+
+export const weaponCount = (items: readonly string[]) => inSlot(items, 'hands').length;
+
+/** Whether there's room for this item: a free hand for a weapon, a free backpack slot otherwise. */
+export function hasRoomFor(items: readonly string[], key: string): boolean {
+  const slot = slotOf(key);
+  return inSlot(items, slot).length < SLOT_SIZE[slot];
+}
 
 /**
- * Gives a tribute an item. A weapon with both hands full isn't added: it becomes `pending`, and
- * the player chooses a weapon to drop for it, or leaves it.
+ * Gives a tribute an item (a sponsor's gift). With no room it isn't added: it becomes `pending`,
+ * and the player swaps something for it or leaves it.
  */
 export function giveItem(items: readonly string[], key: string): { items: string[]; pending: string | null } {
-  if (itemByKey(key)?.kind === 'weapon' && weaponCount(items) >= MAX_WEAPONS) {
-    return { items: [...items], pending: key };
-  }
+  if (!hasRoomFor(items, key)) return { items: [...items], pending: key };
   return { items: [...items, key], pending: null };
 }
 
-/** Removes one of `key` (an item can be carried more than once). */
+/** Removes one of `key` (an item can be carried more than once); null if it isn't carried. */
 export function withoutItem(items: readonly string[], key: string): string[] | null {
   const index = items.indexOf(key);
   if (index === -1) return null;
   return [...items.slice(0, index), ...items.slice(index + 1)];
+}
+
+/**
+ * Takes `key`, giving up `swap` for it if there's no room. Null when it doesn't work out: no room
+ * and no swap, or a swap that isn't carried or doesn't free the right slot.
+ */
+export function takeItem(items: readonly string[], key: string, swap?: string): string[] | null {
+  if (swap === undefined) return hasRoomFor(items, key) ? [...items, key] : null;
+  if (slotOf(swap) !== slotOf(key)) return null;
+  const without = withoutItem(items, swap);
+  return without ? [...without, key] : null;
 }

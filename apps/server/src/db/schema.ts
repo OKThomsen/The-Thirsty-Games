@@ -6,7 +6,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  primaryKey,
   serial,
   text,
   timestamp,
@@ -88,7 +87,7 @@ export const games = pgTable('games', {
   finishedAt: timestamp('finished_at', { withTimezone: true }),
 });
 
-/** A game's bars, copied from the arena. Supplies are what a tribute can still collect there. */
+/** A game's bars, copied from the arena, with the items lying there. */
 export const gameHotspots = pgTable(
   'game_hotspots',
   {
@@ -100,9 +99,8 @@ export const gameHotspots = pgTable(
     lat: doublePrecision('lat').notNull(),
     lng: doublePrecision('lng').notNull(),
     radiusM: integer('radius_m').notNull(),
-    supplies: integer('supplies').notNull().default(3),
-    /** Goes up with every airdrop; a tribute may search the bar once per wave. */
-    wave: integer('wave').notNull().default(0),
+    /** Item keys lying at the bar: players at the bar see them and take what they can carry. */
+    stock: jsonb('stock').$type<string[]>().notNull().default([]),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -186,21 +184,4 @@ export const gameHazards = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_hazards_game').on(t.gameId)],
-);
-
-/** Which bar a tribute has searched in which airdrop wave: one search per bar per wave. */
-export const gameSearches = pgTable(
-  'game_searches',
-  {
-    tributeId: integer('tribute_id')
-      .notNull()
-      .references(() => tributes.id, { onDelete: 'cascade' }),
-    hotspotId: integer('hotspot_id')
-      .notNull()
-      .references(() => gameHotspots.id, { onDelete: 'cascade' }),
-    wave: integer('wave').notNull(),
-    item: text('item').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.tributeId, t.hotspotId, t.wave] })],
 );

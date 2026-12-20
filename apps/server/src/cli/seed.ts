@@ -11,7 +11,7 @@
 // announced yet, one not seen for a while.
 // Running it again changes nothing that already exists.
 
-import { DEFAULT_HOTSPOT_RADIUS_M, ITEMS, ODENSE, STARTING_HP, type Hotspot } from '@thirsty/core';
+import { DEFAULT_HOTSPOT_RADIUS_M, ITEMS, ODENSE, rollItems, STARTING_HP, type Hotspot } from '@thirsty/core';
 import { and, eq, like, ne, notLike, sql } from 'drizzle-orm';
 import { hashPassword } from '../auth/password.js';
 import { config } from '../config.js';
@@ -139,7 +139,7 @@ async function createDemoGame(name: string, arena: typeof arenas.$inferSelect, e
         lat: h.position.lat,
         lng: h.position.lng,
         radiusM: h.radiusM,
-        supplies: 1 + Math.floor(rand() * 4),
+        stock: rollItems(2 + Math.floor(rand() * 4), rand),
       })),
     );
     for (const [index, player] of dummies.entries()) {
