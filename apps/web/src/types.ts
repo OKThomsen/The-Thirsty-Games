@@ -129,6 +129,8 @@ export interface UserAccount {
   displayName: string;
   status: 'pending' | 'active';
   createdAt: string;
+  /** The unfinished game they're in: a player plays one at a time. */
+  inGame: string | null;
 }
 
 /** A player's own view of their game. */

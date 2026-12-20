@@ -1448,3 +1448,55 @@ table.stats tr.survivor td {
   padding: 1rem;
   text-align: center;
 }
+/* New game: name, arena, players found by a live search. */
+.new-game {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 34rem;
+}
+.new-game h2 {
+  margin: 0;
+}
+.player-search {
+  position: relative;
+}
+.player-search input {
+  width: 100%;
+}
+.search-results {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+.search-results li.muted {
+  padding: 0.5rem;
+}
+.search-results button {
+  width: 100%;
+  padding: 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+.search-results button:hover:not(:disabled),
+.search-results button:focus {
+  background: var(--panel);
+}
+.chosen-players {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: grid;
+  gap: 0.2rem;
+}
+.chosen-players li span {
+  margin-right: 0.4rem;
+}

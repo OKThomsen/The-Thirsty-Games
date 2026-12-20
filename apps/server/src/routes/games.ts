@@ -71,7 +71,7 @@ export const gameRoutes: FastifyPluginAsync<{
       .orderBy(desc(games.createdAt)),
   );
 
-  app.post<{ Body: { name: string; arenaId: number; testMode?: boolean } }>(
+  app.post<{ Body: { name: string; arenaId: number; testMode?: boolean; userIds?: number[] } }>(
     '/games',
     {
       schema: {
@@ -83,6 +83,13 @@ export const gameRoutes: FastifyPluginAsync<{
             name: { type: 'string', minLength: 1, maxLength: 80 },
             arenaId: { type: 'integer', minimum: 1 },
             testMode: { type: 'boolean' },
+            // The players, as tributes from the start.
+            userIds: {
+              type: 'array',
+              maxItems: 200,
+              uniqueItems: true,
+              items: { type: 'integer', minimum: 1 },
+            },
           },
         },
       },
@@ -90,6 +97,25 @@ export const gameRoutes: FastifyPluginAsync<{
     async (request, reply) => {
       const [arena] = await db.select().from(arenas).where(eq(arenas.id, request.body.arenaId));
       if (!arena) return reply.code(404).send({ error: 'arena_not_found' });
+      const userIds = request.body.userIds ?? [];
+      if (userIds.length > 0) {
+        const found = await db
+          .select({ id: users.id, status: users.status })
+          .from(users)
+          .where(inArray(users.id, userIds));
+        if (found.length !== userIds.length)
+          return reply.code(404).send({ error: 'user_not_found' });
+        if (found.some((u) => u.status !== 'active')) {
+          return reply.code(409).send({ error: 'user_not_approved' });
+        }
+        const [busy] = await db
+          .select({ id: tributes.id })
+          .from(tributes)
+          .innerJoin(games, eq(games.id, tributes.gameId))
+          .where(and(inArray(tributes.userId, userIds), ne(games.status, 'finished')))
+          .limit(1);
+        if (busy) return reply.code(409).send({ error: 'already_in_a_game' });
+      }
       const id = await db.transaction(async (tx) => {
         const [game] = await tx
           .insert(games)
@@ -112,6 +138,16 @@ export const gameRoutes: FastifyPluginAsync<{
               stock: startingStock(h.stock),
               kind: h.kind ?? 'bar',
               task: h.kind === 'poi' ? h.task?.trim() || DEFAULT_POI_TASK : null,
+            })),
+          );
+        }
+        if (userIds.length > 0) {
+          await tx.insert(tributes).values(
+            userIds.map((userId) => ({
+              gameId: game!.id,
+              userId,
+              hp: STARTING_HP,
+              maxHp: STARTING_HP,
             })),
           );
         }

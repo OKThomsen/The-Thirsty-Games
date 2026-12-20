@@ -1,8 +1,8 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { users } from '../db/schema.js';
+import { games, tributes, users } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
 
 const idParams = {
@@ -18,8 +18,8 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
 ) => {
   app.addHook('preHandler', requireGamemaster);
 
-  app.get('/users', async () =>
-    db
+  app.get('/users', async () => {
+    const rows = await db
       .select({
         id: users.id,
         username: users.username,
@@ -28,8 +28,18 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
         createdAt: users.createdAt,
       })
       .from(users)
-      .orderBy(asc(users.status), asc(users.displayName)),
-  );
+      .orderBy(asc(users.status), asc(users.displayName));
+    // A player can be in one unfinished game at a time.
+    const playing = await db
+      .select({ userId: tributes.userId, game: games.name })
+      .from(tributes)
+      .innerJoin(games, eq(games.id, tributes.gameId))
+      .where(and(ne(games.status, 'finished')));
+    return rows.map((u) => ({
+      ...u,
+      inGame: playing.find((p) => p.userId === u.id)?.game ?? null,
+    }));
+  });
 
   app.post<{ Params: { id: number } }>(
     '/users/:id/approve',
