@@ -1,4 +1,4 @@
-import { duePenalties, hazardKey, type PenaltyLog } from '@thirsty/core';
+import { duePenalties, hazardKey, zoneAt, type PenaltyLog } from '@thirsty/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
@@ -7,15 +7,18 @@ import type { LiveHub } from '../live.js';
 import { hazardsOf } from './state.js';
 
 /** How often the server checks who is outside the zone or in a hazard. */
-export const PENALTY_CHECK_MS = 30_000;
+export const PENALTY_CHECK_MS = 15_000;
 
 /**
  * Hurts the tributes standing outside the zone or inside hazards in running games, each source at
- * most once per its interval. A tribute brought to 0 HP dies; the gamemaster announces it later.
+ * most once per its interval, measured against the zone as it is now (mid-shrink included). A
+ * tribute brought to 0 HP dies; the gamemaster announces it later.
  */
 export async function applyPenalties(db: Database, hub: LiveHub, now = new Date()): Promise<void> {
   const running = await db.select().from(games).where(eq(games.status, 'running'));
-  for (const game of running) {
+  for (const found of running) {
+    const game = await advanceZone(db, hub, found, now);
+    const zone = zoneAt(game.zone, game.zoneShrink, now.getTime());
     const hazards = await hazardsOf(db, game.id);
     const alive = await db
       .select()
@@ -27,7 +30,7 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
         t.lastLat !== null && t.lastLng !== null && t.lastSeenAt
           ? { lat: t.lastLat, lng: t.lastLng, seenAt: t.lastSeenAt }
           : null;
-      const penalties = duePenalties(position, game.zone, hazards, t.penaltyLog, now);
+      const penalties = duePenalties(position, zone, hazards, t.penaltyLog, now);
       if (penalties.length === 0) continue;
       const damage = penalties.reduce((sum, p) => sum + p.damage, 0);
       const log: PenaltyLog = { ...t.penaltyLog };
@@ -73,4 +76,38 @@ export async function startGrace(db: Database, gameId: number, key: 'zone' | num
     .update(tributes)
     .set({ penaltyLog: sql`${tributes.penaltyLog} || jsonb_build_object(${name}::text, ${at.toISOString()}::text)` })
     .where(eq(tributes.gameId, gameId));
+}
+
+type Game = typeof games.$inferSelect;
+
+/**
+ * Moves an announced zone shrink along: news when it starts closing in, and when it's done the
+ * target becomes the zone. Returns the game as it is afterwards.
+ */
+export async function advanceZone(db: Database, hub: LiveHub, game: Game, now = new Date()): Promise<Game> {
+  const shrink = game.zoneShrink;
+  if (!shrink) return game;
+  const t = now.getTime();
+  if (t >= Date.parse(shrink.endsAt)) {
+    await db.update(games).set({ zone: shrink.target, zoneShrink: null }).where(eq(games.id, game.id));
+    await db.insert(gameEvents).values({
+      gameId: game.id,
+      kind: 'zone',
+      message: '⭕ The zone has stopped closing in. For now.',
+    });
+    hub.gameChanged(game.id);
+    return { ...game, zone: shrink.target, zoneShrink: null };
+  }
+  if (t >= Date.parse(shrink.startsAt) && !shrink.started) {
+    const started = { ...shrink, started: true };
+    await db.update(games).set({ zoneShrink: started }).where(eq(games.id, game.id));
+    await db.insert(gameEvents).values({
+      gameId: game.id,
+      kind: 'zone',
+      message: '⭕ The zone is closing in! Get inside the next zone.',
+    });
+    hub.gameChanged(game.id);
+    return { ...game, zoneShrink: started };
+  }
+  return game;
 }

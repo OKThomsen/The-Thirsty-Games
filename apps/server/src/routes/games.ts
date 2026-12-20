@@ -7,7 +7,9 @@ import {
   ITEMS,
   MIN_ZONE_RADIUS_M,
   STARTING_HP,
-  ZONE_INTERVAL_MIN,
+  MAX_SHRINK_DELAY_MIN,
+  MAX_SHRINK_DURATION_MIN,
+  type ZoneShrink,
   type Circle,
 } from '@thirsty/core';
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
@@ -15,7 +17,7 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import { arenas, gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
-import { startGrace } from '../games/penalties.js';
+import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams } from './schemas.js';
@@ -260,29 +262,70 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     },
   );
 
-  /** Shrinks the play zone. The new zone must fit inside the current one. */
-  app.post<{ Params: { id: number }; Body: Circle }>(
+  /**
+   * Announces a zone shrink, as in a battle royale: players see the target zone at once; after
+   * `delayMin` the zone starts closing in, and it reaches the target `durationMin` later. The
+   * target must fit inside the current zone. One shrink at a time.
+   */
+  app.post<{ Params: { id: number }; Body: { target: Circle; delayMin: number; durationMin: number } }>(
     '/games/:id/zone',
-    { schema: { params: idParams, body: circleSchema } },
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['target', 'delayMin', 'durationMin'],
+          additionalProperties: false,
+          properties: {
+            target: circleSchema,
+            delayMin: { type: 'number', minimum: 0, maximum: MAX_SHRINK_DELAY_MIN },
+            durationMin: { type: 'number', minimum: 0, maximum: MAX_SHRINK_DURATION_MIN },
+          },
+        },
+      },
+    },
     async (request, reply) => {
-      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
-      if (!game) return reply.code(404).send({ error: 'not_found' });
-      if (game.status === 'finished') return reply.code(409).send({ error: 'game_finished' });
-      const zone = request.body;
-      if (zone.radiusM < MIN_ZONE_RADIUS_M) return reply.code(400).send({ error: 'zone_too_small' });
-      if (!circleWithin(zone, game.zone)) return reply.code(400).send({ error: 'zone_not_inside' });
-      await db.update(games).set({ zone }).where(eq(games.id, game.id));
-      // Everyone gets one interval to get inside before it hurts.
-      await startGrace(db, game.id, 'zone');
+      const game = await runningGame(request.params.id, reply);
+      if (!game) return;
+      if (game.zoneShrink) return reply.code(409).send({ error: 'shrink_in_progress' });
+      const { target, delayMin, durationMin } = request.body;
+      if (target.radiusM < MIN_ZONE_RADIUS_M) return reply.code(400).send({ error: 'zone_too_small' });
+      if (!circleWithin(target, game.zone)) return reply.code(400).send({ error: 'zone_not_inside' });
+      const now = Date.now();
+      const startsAt = now + delayMin * 60_000;
+      const zoneShrink: ZoneShrink = {
+        target,
+        announcedAt: new Date(now).toISOString(),
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: new Date(startsAt + durationMin * 60_000).toISOString(),
+        started: false,
+      };
+      await db.update(games).set({ zoneShrink }).where(eq(games.id, game.id));
+      const when = delayMin > 0 ? `in ${minutes(delayMin)}` : 'now';
+      const how = durationMin > 0 ? `, closing in over ${minutes(durationMin)}` : '';
       await db.insert(gameEvents).values({
         gameId: game.id,
         kind: 'zone',
-        message: `The arena is shrinking! The new zone is ${Math.round(zone.radiusM)} m across from its centre. Get inside within ${ZONE_INTERVAL_MIN} minutes.`,
+        message: `⭕ The arena will shrink ${when}${how}. The next zone is marked on your map. Be inside it!`,
       });
+      // Catches a shrink with no delay right away instead of on the next check.
+      await advanceZone(db, hub, { ...game, zoneShrink });
       hub.gameChanged(game.id);
-      return reply.code(204).send();
+      return reply.code(201).send(zoneShrink);
     },
   );
+
+  /** Calls off an announced shrink before it starts closing in. */
+  app.delete<{ Params: { id: number } }>('/games/:id/zone', { schema: { params: idParams } }, async (request, reply) => {
+    const game = await runningGame(request.params.id, reply);
+    if (!game) return;
+    if (!game.zoneShrink) return reply.code(404).send({ error: 'not_found' });
+    if (Date.now() >= Date.parse(game.zoneShrink.startsAt)) return reply.code(409).send({ error: 'shrink_started' });
+    await db.update(games).set({ zoneShrink: null }).where(eq(games.id, game.id));
+    await db.insert(gameEvents).values({ gameId: game.id, kind: 'zone', message: '⭕ The Gamemakers changed their minds: the arena stays as it is.' });
+    hub.gameChanged(game.id);
+    return reply.code(204).send();
+  });
 
   /** Restocks bars: adds supplies and starts a new wave, so every tribute may search them again. */
   app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; supplies: number } }>(
@@ -465,6 +508,13 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     return best?.name ?? null;
   }
 };
+
+/** "5 minutes", "1 minute", "30 seconds". */
+function minutes(min: number): string {
+  if (min < 1) return `${Math.round(min * 60)} seconds`;
+  const n = Math.round(min);
+  return `${n} minute${n === 1 ? "" : "s"}`;
+}
 
 /** "A", "A and B", "A, B and C". */
 function listOf(names: string[]): string {

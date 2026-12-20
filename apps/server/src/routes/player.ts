@@ -72,6 +72,7 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         name: game.name,
         status: game.status,
         zone: game.zone,
+        zoneShrink: game.zoneShrink,
         cornucopia: game.cornucopia,
         hotspots: hotspots.map(({ hotspot: { gameId: _, wave: __, ...h }, searched }) => ({ ...h, searched })),
         hazards: await hazardsOf(db, game.id),

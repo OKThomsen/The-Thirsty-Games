@@ -17,7 +17,7 @@ const app = await buildApp({
   trustProxy: config.trustProxy,
 });
 
-// Every 30 s: damage for being outside the zone or inside a hazard.
+// Every 15 s: zone shrinks move along, and damage for being outside the zone or inside a hazard.
 const stopPenalties = schedulePenalties(db, hub, app.log);
 
 const shutdown = async () => {

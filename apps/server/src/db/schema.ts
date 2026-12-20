@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { Circle, Hotspot, LatLng, PenaltyLog } from '@thirsty/core';
+import type { Circle, Hotspot, LatLng, PenaltyLog, ZoneShrink } from '@thirsty/core';
 
 /** Gamemasters. Created only with the CLI (src/cli/gm.ts); never through the API. */
 export const gamemasters = pgTable('gamemasters', {
@@ -78,8 +78,10 @@ export const games = pgTable('games', {
   status: text('status', { enum: ['setup', 'running', 'finished'] })
     .notNull()
     .default('setup'),
-  /** The current play zone; shrinks during the game. */
+  /** The play zone before the shrink in progress (if any); see `zoneAt` in core for the zone now. */
   zone: jsonb('zone').$type<Circle>().notNull(),
+  /** An announced or running shrink. When it ends, `target` becomes `zone`. */
+  zoneShrink: jsonb('zone_shrink').$type<ZoneShrink>(),
   cornucopia: jsonb('cornucopia').$type<LatLng>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp('started_at', { withTimezone: true }),

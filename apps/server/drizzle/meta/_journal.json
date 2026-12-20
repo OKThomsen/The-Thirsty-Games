@@ -22,6 +22,13 @@
       "when": 1797788869884,
       "tag": "0002_gm_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797789659948,
+      "tag": "0003_zone_shrink",
+      "breakpoints": true
     }
   ]
 }

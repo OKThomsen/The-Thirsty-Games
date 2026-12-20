@@ -50,6 +50,7 @@ export async function gameState(db: Database, gameId: number) {
     name: game.name,
     status: game.status,
     zone: game.zone,
+    zoneShrink: game.zoneShrink,
     cornucopia: game.cornucopia,
     startedAt: game.startedAt,
     finishedAt: game.finishedAt,
