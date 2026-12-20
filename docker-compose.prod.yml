@@ -1,0 +1,26 @@
+# Production additions on top of docker-compose.yml, following the pool app: the app joins the
+# shared `web` network, where the server's shared Caddy serves it over HTTPS as `thirsty-app`;
+# nothing else is published. On the server, put this in .env so plain `docker compose …` uses
+# both files:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+services:
+  app:
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: 'true'
+      TRUST_PROXY: uniquelocal
+    networks:
+      default:
+      web:
+        aliases:
+          - thirsty-app
+
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+networks:
+  # Created once on the server with `docker network create web`, shared with the Caddy project.
+  web:
+    external: true

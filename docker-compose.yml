@@ -1,0 +1,34 @@
+# Local: `docker compose up -d --build`, then open http://localhost:8100 (APP_PORT).
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-thirsty}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-thirsty}
+      POSTGRES_DB: ${POSTGRES_DB:-thirsty}
+    ports:
+      # 5433 on your machine, so it doesn't clash with the pool app's database on 5432.
+      - '${DB_PORT:-5433}:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-thirsty}:${POSTGRES_PASSWORD:-thirsty}@db:5432/${POSTGRES_DB:-thirsty}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - '${APP_PORT:-8100}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
