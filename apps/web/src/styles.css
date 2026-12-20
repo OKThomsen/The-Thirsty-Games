@@ -192,3 +192,31 @@ input:focus, select:focus { outline: 2px solid var(--gold); outline-offset: -1px
 .remaining-big strong { color: var(--gold); font-size: 1.8rem; }
 .tag { font-size: 0.72rem; padding: 0.05rem 0.4rem; border-radius: 4px; background: var(--panel-2); color: var(--muted); }
 .tag.unannounced { background: #5a3a12; color: #ffcf80; }
+
+/* News feed */
+.news { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
+.news li { display: grid; grid-template-columns: 1.4rem 1fr; gap: 0.3rem; font-size: 0.9rem; padding: 0.35rem 0.5rem; border-radius: 8px; background: var(--panel-2); }
+.news li.private { border-left: 3px solid var(--gold); }
+.news li.new { outline: 1px solid var(--gold); }
+.news-icon { text-align: center; }
+
+/* Player: bar, items, toasts, choice */
+.at-bar { border-color: var(--ember); }
+.at-bar h3 { color: var(--ember); }
+.item-row { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; padding: 0.25rem 0; border-bottom: 1px solid var(--line); }
+.item-row:last-child { border-bottom: 0; }
+.item-row .row { flex-wrap: nowrap; }
+.toasts { position: fixed; top: 0.6rem; left: 50%; transform: translateX(-50%); z-index: 3000; display: grid; gap: 0.4rem; width: min(30rem, calc(100% - 1.2rem)); }
+.toast { background: var(--panel); border: 1px solid var(--gold); border-radius: 10px; padding: 0.6rem 0.8rem; box-shadow: 0 6px 20px rgba(0,0,0,0.6); display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; animation: fade-in 0.4s ease; }
+.toast.private { border-color: var(--ember); }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 4000; display: grid; place-items: center; padding: 1rem; }
+.modal { max-width: 24rem; width: 100%; display: grid; gap: 0.6rem; }
+.warning.hazard { background: #5c1f8c; }
+details.tool { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem 0.8rem; margin: 0.6rem 0; }
+details.tool summary { cursor: pointer; font-family: Cinzel, serif; color: var(--gold); font-weight: 600; }
+details.tool[open] summary { margin-bottom: 0.5rem; }
+details.tool label { margin: 0.5rem 0; }
+.check-list { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.2rem; max-height: 12rem; overflow-y: auto; }
+.check-list label { display: flex !important; gap: 0.5rem; align-items: center; margin: 0 !important; }
+.stack { display: grid; gap: 0.4rem; }
+.live-news { margin-top: 1.2rem; }

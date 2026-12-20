@@ -1,4 +1,4 @@
-import type { Circle, Hotspot, LatLng } from '@thirsty/core';
+import type { Circle, Hazard, Hotspot, LatLng } from '@thirsty/core';
 
 export interface Position {
   lat: number;
@@ -16,19 +16,30 @@ export interface GameHotspot {
   lng: number;
   radiusM: number;
   supplies: number;
+  /** Airdrop wave (gamemaster only). */
+  wave?: number;
+  /** Whether this player has searched it since the last airdrop (player only). */
+  searched?: boolean;
 }
 
 export type GameStatus = 'setup' | 'running' | 'finished';
 
-/** An announcement the gamemaster played: who fell since the last one, and how many remain. */
+/**
+ * News in a game. "fallen" is the full-screen announcement (who fell, how many remain); the rest
+ * are news lines, to everyone or (tributeId) to one tribute.
+ */
 export interface GameEvent {
   id: number;
-  kind: 'fallen';
+  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage';
+  tributeId: number | null;
+  message: string | null;
   fallen: string[];
-  remaining: number;
-  total: number;
+  remaining: number | null;
+  total: number | null;
   createdAt: string;
 }
+
+export type FallenEvent = GameEvent & { kind: 'fallen'; remaining: number; total: number };
 
 /** A game as the gamemaster and /live see it. */
 export interface GameState {
@@ -40,6 +51,7 @@ export interface GameState {
   startedAt: string | null;
   finishedAt: string | null;
   hotspots: GameHotspot[];
+  hazards: Hazard[];
   tributes: {
     id: number;
     userId: number;
@@ -52,10 +64,13 @@ export interface GameState {
     /** Players and /live only learn of a death once it's announced. */
     deathAnnounced: boolean;
     items: string[];
+    pendingItem: string | null;
     hasTracking: boolean;
     position: Position | null;
   }[];
-  latestEvent: GameEvent | null;
+  latestFallen: FallenEvent | null;
+  /** Newest first, private ones included. */
+  news: GameEvent[];
 }
 
 export interface GameSummary {
@@ -99,10 +114,13 @@ export interface MyGame {
     zone: Circle;
     cornucopia: LatLng;
     hotspots: GameHotspot[];
+    hazards: Hazard[];
     /** Tributes in the game, and how many haven't been announced as fallen. */
     total: number;
     remaining: number;
-    latestEvent: GameEvent | null;
+    latestFallen: FallenEvent | null;
+    /** Newest first: public news and the player's own. */
+    news: GameEvent[];
   } | null;
   me?: {
     id: number;
@@ -110,6 +128,7 @@ export interface MyGame {
     maxHp: number;
     alive: boolean;
     items: string[];
+    pendingItem: string | null;
     position: Position | null;
   };
 }

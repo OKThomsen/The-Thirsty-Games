@@ -21,4 +21,11 @@ export const errorText: Record<string, string> = {
   not_setup: 'The game has already started.',
   not_running: 'The game is not running.',
   no_fallen: 'Nobody has fallen since the last announcement.',
+  not_at_bar: "You're not at the bar yet (by your last GPS position).",
+  no_position: 'No fresh GPS position. Keep the app open a moment and try again.',
+  no_supplies: 'This bar has been picked clean. Wait for an airdrop.',
+  already_searched: 'You already searched this bar. Wait for the next airdrop.',
+  pending_item: 'Decide what to do with the weapon you found first.',
+  dead: 'Fallen tributes can’t do that.',
+  not_usable: 'That item can’t be used.',
 };

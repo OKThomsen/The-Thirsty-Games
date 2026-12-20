@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { Circle } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
-import { Bars, BaseMap, Cornucopia, FitZone, MapClick, TributeMarker, Zone } from '../../components/GameMap';
+import { Bars, BaseMap, Cornucopia, FitZone, Hazards, MapClick, TributeMarker, Zone } from '../../components/GameMap';
+import { News } from '../../components/News';
+import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
 import { HpBar } from '../../components/HpBar';
 import { errorText, itemName, timeAgo } from '../../format';
 import type { GameState, UserAccount } from '../../types';
@@ -14,7 +16,7 @@ function errorOf(error: unknown) {
   return (code && errorText[code]) ?? 'Something went wrong.';
 }
 
-/** Running one game: tributes, start/finish, the live map and shrinking the zone. */
+/** Running one game: tributes, start/finish, the live map and the gamemaster's tools. */
 export function GamePage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
@@ -35,6 +37,7 @@ export function GamePage() {
   const [newZone, setNewZone] = useState<ZoneCircle | null>(null);
   const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
   const [confirmKill, setConfirmKill] = useState<number | null>(null);
+  const [hazard, setHazard] = useState<HazardDraft | null>(null);
 
   const state = game.data;
   if (!state) return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
@@ -97,19 +100,40 @@ export function GamePage() {
             ) : (
               <p className="muted small">Nobody has fallen since the last announcement.</p>
             )}
-            {state.latestEvent && (
+            {state.latestFallen && (
               <p className="muted small">
-                Last announcement {timeAgo(state.latestEvent.createdAt)}: {state.latestEvent.fallen.join(', ')}.
+                Last announcement {timeAgo(state.latestFallen.createdAt)}: {state.latestFallen.fallen.join(', ')}.
               </p>
             )}
           </section>
         )}
 
+        {state.status === 'running' && (
+          <>
+            <AirdropTool state={state} act={action.mutate} />
+            <SponsorTool state={state} act={action.mutate} />
+            <HazardTool
+              state={state}
+              act={action.mutate}
+              draft={hazard}
+              setDraft={(draft) => {
+                setHazard(draft);
+                if (draft) setNewZone(null);
+              }}
+            />
+          </>
+        )}
+
         {state.status !== 'finished' && (
-          <section className="card tight">
-            <h3>Shrink the zone</h3>
+          <details className="tool">
+            <summary>⭕ Shrink the zone</summary>
             {newZone === null ? (
-              <button onClick={() => setNewZone({ center: state.zone.center, radiusM: Math.round(state.zone.radiusM * 0.6) })}>
+              <button
+                onClick={() => {
+                  setHazard(null);
+                  setNewZone({ center: state.zone.center, radiusM: Math.round(state.zone.radiusM * 0.6) });
+                }}
+              >
                 ⭕ Plan a smaller zone
               </button>
             ) : (
@@ -139,7 +163,8 @@ export function GamePage() {
                 {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
               </>
             )}
-          </section>
+            <p className="muted small">Tributes get 5 minutes to get inside before it hurts.</p>
+          </details>
         )}
 
         <h3>Tributes</h3>
@@ -206,6 +231,7 @@ export function GamePage() {
               <HpBar hp={t.hp} maxHp={t.maxHp} />
               <div className="muted small">
                 {t.items.length > 0 ? t.items.map(itemName).join(', ') : 'No items'}
+                {t.pendingItem && ` · deciding on a ${itemName(t.pendingItem)}`}
                 {' · '}
                 {t.position
                   ? `seen ${timeAgo(t.position.seenAt)} via ${t.position.source}${t.position.battery !== null ? ` · 🔋${t.position.battery}%` : ''}`
@@ -215,11 +241,21 @@ export function GamePage() {
           ))}
           {state.tributes.length === 0 && <li className="muted">No tributes yet.</li>}
         </ul>
-        <p className="muted small">Coming next: airdrops at bars, sponsor gifts, hazards, battles.</p>
+        <h3>News</h3>
+        <News news={state.news} limit={25} names={new Map(state.tributes.map((t) => [t.id, t.name]))} />
       </aside>
       <BaseMap className="map editor-map">
         <FitZone zone={state.zone} />
         {newZone && <MapClick onClick={(center) => setNewZone({ ...newZone, center })} />}
+        {hazard && <MapClick onClick={(center) => setHazard({ ...hazard, area: { ...hazard.area, center } })} />}
+        <Hazards hazards={state.hazards} />
+        {hazard && (
+          <Circle
+            center={hazard.area.center}
+            radius={hazard.area.radiusM}
+            pathOptions={{ color: '#c58bff', weight: 2, dashArray: '6 6', fillOpacity: 0.15 }}
+          />
+        )}
         <Zone zone={state.zone} />
         {newZone && (
           <Circle

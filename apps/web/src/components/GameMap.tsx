@@ -132,3 +132,22 @@ export function TributeMarker({
     </>
   );
 }
+
+export function Hazards({ hazards }: { hazards: { id: number; name: string; area: ZoneCircle; damage: number; intervalMin: number }[] }) {
+  return (
+    <>
+      {hazards.map((h) => (
+        <Circle
+          key={h.id}
+          center={h.area.center}
+          radius={h.area.radiusM}
+          pathOptions={{ color: '#9b3dff', weight: 2, fillColor: '#9b3dff', fillOpacity: 0.22 }}
+        >
+          <Tooltip sticky>
+            ☣ {h.name} · {h.damage} HP / {h.intervalMin} min
+          </Tooltip>
+        </Circle>
+      ))}
+    </>
+  );
+}

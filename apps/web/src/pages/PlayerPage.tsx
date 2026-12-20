@@ -1,13 +1,14 @@
-import { insideCircle, itemByKey, type Weapon } from '@thirsty/core';
-import { useQuery } from '@tanstack/react-query';
+import { distanceM, insideCircle, itemByKey, type Item } from '@thirsty/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useLogout } from '../auth';
 import { FallenOverlay } from '../components/FallenOverlay';
-import { Bars, BaseMap, Cornucopia, FitZone, TributeMarker, Zone } from '../components/GameMap';
+import { Bars, BaseMap, Cornucopia, FitZone, Hazards, TributeMarker, Zone } from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
-import { itemName, timeAgo } from '../format';
-import type { GameEvent, MyGame } from '../types';
+import { News } from '../components/News';
+import { errorText, itemName, timeAgo } from '../format';
+import type { FallenEvent, GameEvent, MyGame } from '../types';
 
 /** How often the open app sends its GPS position (it reads it continuously). */
 const SEND_EVERY_MS = 10_000;
@@ -45,29 +46,62 @@ function useSendPosition(enabled: boolean) {
   return status;
 }
 
-/**
- * The newest announcement this phone hasn't played yet, and a function to mark it played.
- * Remembered per phone, so it plays once even if the app was closed when it happened.
- */
-function useUnseenEvent(gameId: number | undefined, event: GameEvent | null) {
-  const key = `thirsty:seen-event:${gameId}`;
-  const [seen, setSeen] = useState(() => Number(localStorage.getItem(key) ?? 0));
-  useEffect(() => setSeen(Number(localStorage.getItem(key) ?? 0)), [key]);
-  const markSeen = useCallback(() => {
-    if (!event) return;
-    localStorage.setItem(key, String(event.id));
-    setSeen(event.id);
-  }, [event, key]);
+/** A number remembered on this phone (which announcements and news it has shown). */
+function useStoredNumber(key: string) {
+  const [value, setValue] = useState(() => Number(localStorage.getItem(key) ?? 0));
+  useEffect(() => setValue(Number(localStorage.getItem(key) ?? 0)), [key]);
+  const store = useCallback(
+    (next: number) => {
+      localStorage.setItem(key, String(next));
+      setValue(next);
+    },
+    [key],
+  );
+  return [value, store] as const;
+}
+
+/** The newest "fallen" announcement this phone hasn't played; plays once even if the app was closed. */
+function useUnseenFallen(gameId: number | undefined, event: FallenEvent | null) {
+  const [seen, setSeen] = useStoredNumber(`thirsty:seen-event:${gameId}`);
+  const markSeen = useCallback(() => event && setSeen(event.id), [event, setSeen]);
   return { unseen: event && event.id > seen ? event : null, markSeen };
 }
 
+/** News this phone hasn't shown yet, as toasts. The first visit starts from "now". */
+function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
+  const key = `thirsty:seen-news:${gameId}`;
+  const [seen, setSeen] = useStoredNumber(key);
+  const newest = news[0]?.id ?? 0;
+  useEffect(() => {
+    if (gameId !== undefined && localStorage.getItem(key) === null) setSeen(newest);
+  }, [gameId, key, newest, setSeen]);
+  return { unseen: news.filter((e) => e.id > seen).slice(0, 3), seen, dismiss: () => setSeen(newest) };
+}
+
+const isWeapon = (item: Item | undefined) => item?.kind === 'weapon';
+
 export function PlayerPage({ name }: { name: string }) {
   const logout = useLogout();
+  const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['me', 'game'], queryFn: () => api<MyGame>('/me/game') });
   const game = data?.game ?? null;
   const me = data?.me;
   const gpsStatus = useSendPosition(game !== null && game.status !== 'finished');
-  const { unseen, markSeen } = useUnseenEvent(game?.id, game?.latestEvent ?? null);
+  const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
+  const news = useUnseenNews(game?.id, game?.news ?? []);
+  const [found, setFound] = useState<string | null>(null);
+  const [dropping, setDropping] = useState<string | null>(null);
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+  const act = useMutation({
+    mutationFn: ({ path, body }: { path: string; body: unknown }) => api<{ item?: string }>(`/me/${path}`, { method: 'POST', body }),
+    onSuccess: (result, { path }) => {
+      if (path === 'search' && result?.item) setFound(result.item);
+      setDropping(null);
+      return refresh();
+    },
+  });
+  const actError = act.error instanceof ApiError ? (act.error.code && errorText[act.error.code]) : act.error ? 'Something went wrong.' : null;
 
   if (!data) return <main className="center muted">Loading…</main>;
   if (!game || !me) {
@@ -82,11 +116,57 @@ export function PlayerPage({ name }: { name: string }) {
     );
   }
 
+  const running = game.status === 'running';
+  const fresh = me.position && Date.now() - new Date(me.position.seenAt).getTime() < 2 * 60 * 1000;
   const outside = me.position && !insideCircle(me.position, game.zone);
-  const weapons = me.items.map(itemByKey).filter((i): i is Weapon => i?.kind === 'weapon');
+  const inHazards = me.position ? game.hazards.filter((h) => insideCircle(me.position!, h.area)) : [];
+  const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
+  const atBar =
+    me.position && fresh
+      ? game.hotspots.find((h) => distanceM(me.position!, h) <= h.radiusM + allowance)
+      : undefined;
+  const weapons = me.items.filter((k) => isWeapon(itemByKey(k)));
+  const supplies = me.items.filter((k) => !isWeapon(itemByKey(k)));
+
   return (
     <main className="player">
-      {unseen && <FallenOverlay event={unseen} onDone={markSeen} />}
+      {fallen.unseen && <FallenOverlay event={fallen.unseen} onDone={fallen.markSeen} />}
+      {news.unseen.length > 0 && (
+        <div className="toasts">
+          {news.unseen.map((e) => (
+            <div key={e.id} className={`toast ${e.tributeId !== null ? 'private' : ''}`}>
+              <span>{e.message}</span>
+            </div>
+          ))}
+          <button className="primary" onClick={news.dismiss}>Got it</button>
+        </div>
+      )}
+      {me.pendingItem && me.alive && (
+        <div className="modal-backdrop">
+          <div className="card modal">
+            <h3>You found a {itemName(me.pendingItem)}!</h3>
+            <p className="small">Your hands are full. Drop a weapon to take it, or leave it behind.</p>
+            {weapons.map((w, i) => (
+              <button key={`${w}-${i}`} onClick={() => act.mutate({ path: 'pending', body: { drop: w } })}>
+                Drop {itemName(w)}, take {itemName(me.pendingItem!)}
+              </button>
+            ))}
+            <button className="ghost" onClick={() => act.mutate({ path: 'pending', body: { drop: null } })}>
+              Leave the {itemName(me.pendingItem)}
+            </button>
+          </div>
+        </div>
+      )}
+      {found && !me.pendingItem && (
+        <div className="modal-backdrop" onClick={() => setFound(null)}>
+          <div className="card modal">
+            <h3>You found: {itemName(found)}</h3>
+            <p className="small muted">{describe(found)}</p>
+            <button className="primary" onClick={() => setFound(null)}>Nice</button>
+          </div>
+        </div>
+      )}
+
       <header className="player-head">
         <div>
           <h1 className="title small">{game.name}</h1>
@@ -97,29 +177,56 @@ export function PlayerPage({ name }: { name: string }) {
       <BaseMap className="map player-map">
         <FitZone zone={game.zone} />
         <Zone zone={game.zone} />
+        <Hazards hazards={game.hazards} />
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         {me.position && <TributeMarker name={name} position={me.position} alive={me.alive} me />}
       </BaseMap>
-      {outside && <p className="warning">⚠ You are outside the zone! Get back in.</p>}
+      {me.alive && outside && <p className="warning">⚠ You are outside the arena and will lose HP. Get back in!</p>}
+      {me.alive &&
+        inHazards.map((h) => (
+          <p key={h.id} className="warning hazard">
+            ☣ You are in the {h.name}: {h.damage} HP every {h.intervalMin} min. Get out!
+          </p>
+        ))}
+      {actError && <p className="error">{actError}</p>}
+
+      {running && me.alive && atBar && (
+        <section className="card at-bar">
+          <h3>🍺 You are at {atBar.name}</h3>
+          {atBar.searched ? (
+            <p className="muted small">You've searched this bar. Wait for the next airdrop.</p>
+          ) : atBar.supplies > 0 ? (
+            <button className="primary" disabled={act.isPending} onClick={() => act.mutate({ path: 'search', body: { hotspotId: atBar.id } })}>
+              🔎 Search for supplies ({atBar.supplies} left)
+            </button>
+          ) : (
+            <p className="muted small">Picked clean. Wait for an airdrop.</p>
+          )}
+        </section>
+      )}
+
       <section className="card">
         <h2>{name}</h2>
         <HpBar hp={me.hp} maxHp={me.maxHp} />
         {!me.alive && <p className="error">You have fallen. Join the gamemaster for a drink.</p>}
         <h3>Weapons</h3>
-        <ul className="items">
-          <li>Fists (always)</li>
-          {weapons.map((w, i) => (
-            <li key={i}>
-              {w.name} · {w.damage} dmg · speed {w.speed} · hit: {w.hitRule}
-            </li>
-          ))}
-        </ul>
+        <div className="item-row">
+          <span>Fists <span className="muted small">· always</span></span>
+        </div>
+        {weapons.map((key, i) => (
+          <ItemRow key={`${key}-${i}`} itemKey={key} alive={me.alive} dropping={dropping === `${key}-${i}`}
+            onDropStart={() => setDropping(`${key}-${i}`)} onCancel={() => setDropping(null)}
+            onDrop={() => act.mutate({ path: 'drop', body: { item: key } })} />
+        ))}
         <h3>Supplies</h3>
-        <ul className="items">
-          {me.items.filter((k) => itemByKey(k)?.kind !== 'weapon').map((k, i) => <li key={i}>{itemName(k)}</li>)}
-          {me.items.every((k) => itemByKey(k)?.kind === 'weapon') && <li className="muted">None yet</li>}
-        </ul>
+        {supplies.length === 0 && <p className="muted small">None yet. Search the bars.</p>}
+        {supplies.map((key, i) => (
+          <ItemRow key={`${key}-${i}`} itemKey={key} alive={me.alive} dropping={dropping === `s-${key}-${i}`}
+            onUse={running && (itemByKey(key)?.kind === 'supply') ? () => act.mutate({ path: 'use', body: { item: key } }) : undefined}
+            onDropStart={() => setDropping(`s-${key}-${i}`)} onCancel={() => setDropping(null)}
+            onDrop={() => act.mutate({ path: 'drop', body: { item: key } })} />
+        ))}
         <p className="muted small">
           {gpsStatus}
           {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
@@ -128,6 +235,59 @@ export function PlayerPage({ name }: { name: string }) {
       <section className="card remaining-big">
         <strong>{game.remaining}</strong> of {game.total} tributes remain
       </section>
+      <section className="card">
+        <h3>News from the Capitol</h3>
+        <News news={game.news} isNew={(e) => e.id > news.seen} />
+      </section>
     </main>
+  );
+}
+
+function describe(key: string): string {
+  const item = itemByKey(key);
+  if (!item) return '';
+  return item.kind === 'weapon'
+    ? `${item.damage} damage · speed ${item.speed} · hits on: ${item.hitRule}`
+    : item.description;
+}
+
+function ItemRow({
+  itemKey,
+  alive,
+  dropping,
+  onUse,
+  onDropStart,
+  onDrop,
+  onCancel,
+}: {
+  itemKey: string;
+  alive: boolean;
+  dropping: boolean;
+  onUse?: () => void;
+  onDropStart: () => void;
+  onDrop: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="item-row">
+      <span>
+        {itemName(itemKey)} <span className="muted small">· {describe(itemKey)}</span>
+      </span>
+      {alive && (
+        <span className="row">
+          {dropping ? (
+            <>
+              <button className="danger small" onClick={onDrop}>Drop</button>
+              <button className="small" onClick={onCancel}>Keep</button>
+            </>
+          ) : (
+            <>
+              {onUse && <button className="primary small" onClick={onUse}>Use</button>}
+              <button className="ghost small" onClick={onDropStart}>Drop…</button>
+            </>
+          )}
+        </span>
+      )}
+    </div>
   );
 }

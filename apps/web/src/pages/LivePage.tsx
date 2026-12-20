@@ -4,10 +4,11 @@ import { Link } from 'react-router';
 import { api } from '../api';
 import { useSession } from '../auth';
 import { FallenOverlay } from '../components/FallenOverlay';
-import { Bars, BaseMap, Cornucopia, FitZone, TributeMarker, Zone } from '../components/GameMap';
+import { Bars, BaseMap, Cornucopia, FitZone, Hazards, TributeMarker, Zone } from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
+import { News } from '../components/News';
 import { itemName } from '../format';
-import type { GameEvent, GameState } from '../types';
+import type { FallenEvent, GameState } from '../types';
 
 /** An announcement this recent still plays when /live is opened. */
 const REPLAY_RECENT_MS = 2 * 60 * 1000;
@@ -16,9 +17,9 @@ const REPLAY_RECENT_MS = 2 * 60 * 1000;
  * Plays each new announcement once. One already there when the page opens plays only if it's
  * just happened (the screen was reloaded mid-announcement).
  */
-function useEventToPlay(event: GameEvent | null | undefined) {
+function useEventToPlay(event: FallenEvent | null | undefined) {
   const shown = useRef<number | null>(null);
-  const [playing, setPlaying] = useState<GameEvent | null>(null);
+  const [playing, setPlaying] = useState<FallenEvent | null>(null);
   useEffect(() => {
     if (event === undefined) return;
     if (shown.current === null) {
@@ -44,8 +45,8 @@ function useTick() {
 }
 
 /**
- * The flatscreen: map and every tribute's health and gear. Runs logged in as the gamemaster, so
- * it can show positions; "Hide positions" keeps them off the screen when players can see it.
+ * The gamemaster's TV: map, hazards and every tribute's health and gear, the truth included
+ * (deaths not announced yet are marked). Plays "the fallen" when it's announced.
  */
 export function LivePage() {
   const session = useSession();
@@ -57,7 +58,7 @@ export function LivePage() {
   });
   const [showPositions, setShowPositions] = useState(true);
   useTick();
-  const { playing, done } = useEventToPlay(live.data === undefined ? undefined : (live.data.game?.latestEvent ?? null));
+  const { playing, done } = useEventToPlay(live.data === undefined ? undefined : (live.data.game?.latestFallen ?? null));
 
   if (session === undefined) return <main className="center muted">Loading…</main>;
   if (!isGm) {
@@ -71,23 +72,23 @@ export function LivePage() {
   const game = live.data?.game;
   if (!game) return <main className="center muted">{live.isLoading ? 'Loading…' : 'No game yet.'}</main>;
 
-  // The screen is public: a death shows only once the gamemaster has announced it.
-  const shownAlive = (t: GameState['tributes'][number]) => !t.deathAnnounced;
   const tributes = [...game.tributes].sort(
-    (a, b) => Number(shownAlive(b)) - Number(shownAlive(a)) || a.name.localeCompare(b.name),
+    (a, b) => Number(b.alive) - Number(a.alive) || b.hp - a.hp || a.name.localeCompare(b.name),
   );
-  const alive = tributes.filter(shownAlive).length;
+  const alive = tributes.filter((t) => t.alive).length;
+  const publicNews = game.news.filter((e) => e.tributeId === null);
   return (
     <main className="live">
       {playing && <FallenOverlay event={playing} onDone={done} autoCloseMs={12_000} />}
       <BaseMap className="map live-map">
         <FitZone zone={game.zone} />
         <Zone zone={game.zone} />
+        <Hazards hazards={game.hazards} />
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         {showPositions &&
           game.tributes.map(
-            (t) => t.position && <TributeMarker key={t.id} name={t.name} position={t.position} alive={shownAlive(t)} />,
+            (t) => t.position && <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />,
           )}
       </BaseMap>
       <aside className="live-side">
@@ -97,14 +98,20 @@ export function LivePage() {
         </p>
         <ul className="live-roster">
           {tributes.map((t) => (
-            <li key={t.id} className={shownAlive(t) ? '' : 'dead'}>
-              <div className="live-name">{shownAlive(t) ? t.name : `✖ ${t.name}`}</div>
-              {/* Dead but not announced: hide the 0 HP that would give it away. */}
-              {t.alive || t.deathAnnounced ? <HpBar hp={t.hp} maxHp={t.maxHp} /> : <div className="hp"><span className="hp-text">? HP</span></div>}
+            <li key={t.id} className={t.alive ? '' : 'dead'}>
+              <div className="live-name">
+                {t.alive ? t.name : `✖ ${t.name}`}{' '}
+                {!t.alive && !t.deathAnnounced && <span className="tag unannounced">not announced</span>}
+              </div>
+              <HpBar hp={t.hp} maxHp={t.maxHp} />
               <div className="live-items">{t.items.length > 0 ? t.items.map(itemName).join(' · ') : 'Fists only'}</div>
             </li>
           ))}
         </ul>
+        <div className="live-news">
+          <h3>News</h3>
+          <News news={publicNews} limit={6} />
+        </div>
         <button className="ghost small live-toggle" onClick={() => setShowPositions(!showPositions)}>
           {showPositions ? 'Hide positions' : 'Show positions'}
         </button>

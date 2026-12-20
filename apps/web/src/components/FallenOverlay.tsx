@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GameEvent } from '../types';
+import type { FallenEvent } from '../types';
 
 /** Seconds each fallen tribute is shown. */
 const PER_NAME_MS = 3000;
@@ -15,7 +15,7 @@ export function FallenOverlay({
   onDone,
   autoCloseMs,
 }: {
-  event: GameEvent;
+  event: FallenEvent;
   onDone: () => void;
   /** Closes by itself this long after the last name (for /live, where nobody taps). */
   autoCloseMs?: number;
