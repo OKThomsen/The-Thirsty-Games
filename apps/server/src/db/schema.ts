@@ -132,6 +132,8 @@ export const gameHotspots = pgTable(
     task: text('task'),
     /** When items were last added (airdrop, gamemaker): players coming back are asked for a new photo. */
     restockedAt: timestamp('restocked_at', { withTimezone: true }),
+    /** Blown up by the gamemaster: "Ruin of …", holds nothing and is no longer a bar. */
+    ruined: boolean('ruined').notNull().default(false),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -187,6 +189,7 @@ export const EVENT_KINDS = [
   'gamemaker',
   'battle',
   'trade',
+  'explosion',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 

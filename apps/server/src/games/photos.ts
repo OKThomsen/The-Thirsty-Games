@@ -4,7 +4,7 @@ import { gameHotspots, gamePhotos, tributes } from '../db/schema.js';
 import type { Db } from './places.js';
 
 type Tribute = typeof tributes.$inferSelect;
-type Place = Pick<typeof gameHotspots.$inferSelect, 'id' | 'restockedAt'>;
+type Place = Pick<typeof gameHotspots.$inferSelect, 'id' | 'restockedAt' | 'ruined'>;
 
 /** When the tribute last took a photo at each place. */
 async function lastPhotos(db: Db, tributeId: number) {
@@ -17,6 +17,7 @@ async function lastPhotos(db: Db, tributeId: number) {
 }
 
 const needed = (t: Tribute, place: Place, last: number | null) =>
+  !place.ruined &&
   photoNeeded(
     last,
     place.restockedAt?.getTime() ?? null,
@@ -26,7 +27,11 @@ const needed = (t: Tribute, place: Place, last: number | null) =>
 /** The places (bars and points of interest) where the tribute must take a photo first. */
 export async function photosNeeded(db: Db, t: Tribute): Promise<number[]> {
   const places = await db
-    .select({ id: gameHotspots.id, restockedAt: gameHotspots.restockedAt })
+    .select({
+      id: gameHotspots.id,
+      restockedAt: gameHotspots.restockedAt,
+      ruined: gameHotspots.ruined,
+    })
     .from(gameHotspots)
     .where(eq(gameHotspots.gameId, t.gameId));
   const last = await lastPhotos(db, t.id);

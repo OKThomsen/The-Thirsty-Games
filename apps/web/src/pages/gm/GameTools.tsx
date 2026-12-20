@@ -28,14 +28,16 @@ export function AirdropTool({ state, act }: { state: GameState; act: GameAction 
       <summary>📦 Airdrop</summary>
       <p className="muted small">Drops random items at the bars. Everyone hears where.</p>
       <ul className="check-list">
-        {state.hotspots.map((h) => (
-          <li key={h.id}>
-            <label>
-              <input type="checkbox" checked={chosen.has(h.id)} onChange={() => toggle(h.id)} />
-              {h.name} <span className="muted small">({h.stock.length} items)</span>
-            </label>
-          </li>
-        ))}
+        {state.hotspots
+          .filter((h) => !h.ruined)
+          .map((h) => (
+            <li key={h.id}>
+              <label>
+                <input type="checkbox" checked={chosen.has(h.id)} onChange={() => toggle(h.id)} />
+                {h.name} <span className="muted small">({h.stock.length} items)</span>
+              </label>
+            </li>
+          ))}
       </ul>
       <label>
         Items per bar

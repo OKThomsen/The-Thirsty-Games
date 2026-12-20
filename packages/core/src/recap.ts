@@ -1,7 +1,7 @@
 import type { LatLng } from './geo.js';
 
 /** How a tribute died. */
-export type DeathCause = 'battle' | 'zone' | 'hazard' | 'gamemaker';
+export type DeathCause = 'battle' | 'zone' | 'hazard' | 'explosion' | 'gamemaker';
 
 export interface Death {
   cause: DeathCause;

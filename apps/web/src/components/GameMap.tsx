@@ -68,6 +68,7 @@ const icon = (className: string, html: string, size = 30) =>
 export const icons = {
   bar: icon('pin-bar', '🍺'),
   poi: icon('pin-poi', '📸'),
+  ruin: icon('pin-ruin', '🏚️'),
   cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
   tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me') =>
@@ -100,13 +101,18 @@ export function Cornucopia({ position }: { position: LatLng }) {
 }
 
 /** Bars are amber, points of interest violet. */
-export const placeColor = (kind: 'bar' | 'poi' | undefined) =>
-  kind === 'poi' ? '#a274e0' : '#e0803a';
+export const placeColor = (kind: 'bar' | 'poi' | undefined, ruined = false) =>
+  ruined ? '#777' : kind === 'poi' ? '#a274e0' : '#e0803a';
 
 /** Bars and points of interest. */
 export function Bars({
   hotspots,
+  onSelect,
+  selected,
 }: {
+  /** Gamemaster: clicking a place selects it instead of opening its popup. */
+  onSelect?: (id: number) => void;
+  selected?: number | null;
   hotspots: {
     id?: number;
     kind?: 'bar' | 'poi';
@@ -116,6 +122,7 @@ export function Bars({
     radiusM: number;
     stock?: string[];
     task?: string | null;
+    ruined?: boolean;
   }[];
 }) {
   return (
@@ -125,30 +132,50 @@ export function Bars({
           <Circle
             center={h}
             radius={h.radiusM}
-            pathOptions={{ color: placeColor(h.kind), weight: 1, fillOpacity: 0.12 }}
+            pathOptions={{
+              color: placeColor(h.kind, h.ruined),
+              weight: selected === h.id ? 3 : 1,
+              fillOpacity: selected === h.id ? 0.25 : 0.12,
+            }}
           />
-          <Marker position={h} icon={h.kind === 'poi' ? icons.poi : icons.bar}>
+          <Marker
+            position={h}
+            icon={h.ruined ? icons.ruin : h.kind === 'poi' ? icons.poi : icons.bar}
+            eventHandlers={onSelect && h.id ? { click: () => onSelect(h.id!) } : {}}
+          >
             <Tooltip direction="top" offset={[0, -12]}>
               {h.name}
               {h.stock !== undefined &&
                 ` · ${h.stock.length} item${h.stock.length === 1 ? '' : 's'}`}
             </Tooltip>
             {/* Tap for details: phones can't hover. */}
-            <Popup offset={[0, -8]}>
-              <div className="place-popup">
-                <strong>
-                  {h.kind === 'poi' ? '📸' : '🍺'} {h.name}
-                </strong>
-                <div className="poi-task">{h.kind === 'poi' ? h.task : BAR_PHOTO_TASK}</div>
-                {h.stock !== undefined && (
-                  <div className="muted small">
-                    {h.stock.length === 0
-                      ? 'Nothing lies here right now.'
-                      : `${h.stock.length} item${h.stock.length === 1 ? '' : 's'} here, unlocked by the photo.`}
-                  </div>
-                )}
-              </div>
-            </Popup>
+            {!onSelect && (
+              <Popup offset={[0, -8]}>
+                <div className="place-popup">
+                  <strong>
+                    {h.kind === 'poi' ? '📸' : '🍺'} {h.name}
+                  </strong>
+                  {h.ruined ? (
+                    <div className="muted small">Blown up by the Gamemakers. Nothing is left.</div>
+                  ) : (
+                    <>
+                      <div className="poi-task">
+                        {h.kind === 'poi'
+                          ? (h.task ?? 'Go there to see the task.')
+                          : BAR_PHOTO_TASK}
+                      </div>
+                      {h.stock !== undefined && (
+                        <div className="muted small">
+                          {h.stock.length === 0
+                            ? 'Nothing lies here right now.'
+                            : `${h.stock.length} item${h.stock.length === 1 ? '' : 's'} here, unlocked by the photo.`}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </Popup>
+            )}
           </Marker>
         </span>
       ))}

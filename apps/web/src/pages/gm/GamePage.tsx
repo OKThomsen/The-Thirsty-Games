@@ -20,7 +20,8 @@ import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
 import { RecapTool } from './RecapTool';
-import { BarStockTool, TributeEditor } from './TributeEditor';
+import { PlacesTool, type Adding } from './PlacesTool';
+import { TributeEditor } from './TributeEditor';
 import { HpBar } from '../../components/HpBar';
 import { errorText, itemIcon, itemName, timeAgo } from '../../format';
 import type { GameState, UserAccount } from '../../types';
@@ -61,6 +62,8 @@ export function GamePage() {
   const [editing, setEditing] = useState<number | null>(null);
   const [hazard, setHazard] = useState<HazardDraft | null>(null);
   const [moveTributes, setMoveTributes] = useState(false);
+  const [place, setPlace] = useState<number | null>(null);
+  const [adding, setAdding] = useState<Adding>(null);
   const [shrinkDelay, setShrinkDelay] = useState(10);
   const [shrinkDuration, setShrinkDuration] = useState(10);
   const liveZone = useLiveZone(game.data?.zone, game.data?.zoneShrink);
@@ -185,8 +188,15 @@ export function GamePage() {
             />
           </>
         )}
-        {/* Full control: bars can be stocked before, during and after a game. */}
-        <BarStockTool state={state} act={action.mutate} />
+        {/* Full control: places can be added, stocked and removed before, during and after a game. */}
+        <PlacesTool
+          state={state}
+          act={action.mutate}
+          selected={place}
+          setSelected={setPlace}
+          adding={adding}
+          setAdding={setAdding}
+        />
 
         {state.status === 'running' && (
           <details className="tool">
@@ -475,7 +485,25 @@ export function GamePage() {
           />
         )}
         <Cornucopia position={state.cornucopia} />
-        <Bars hotspots={state.hotspots} />
+        {adding && (
+          <MapClick
+            onClick={(position) =>
+              action.mutate(
+                {
+                  path: '/hotspots',
+                  body: {
+                    kind: adding,
+                    name: `${adding === 'bar' ? 'Bar' : 'Point of interest'} ${state.hotspots.filter((h) => h.kind === adding).length + 1}`,
+                    position,
+                    radiusM: 40,
+                  },
+                },
+                { onSuccess: () => setAdding(null) },
+              )
+            }
+          />
+        )}
+        <Bars hotspots={state.hotspots} onSelect={setPlace} selected={place} />
         <Caches caches={state.caches} />
         {state.tributes.map((t) => {
           // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.

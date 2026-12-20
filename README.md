@@ -67,7 +67,17 @@ locally and on the hosted site alike. In testing mode:
 Arriving at a bar, a player is asked for a photo with a drink in their hand before the loot
 opens (nothing checks it). They are asked again only if the place was restocked (an airdrop, or
 the gamemaster adding items) since their last photo there **and** they left and came back.
-Tapping a place on the map shows its photo task. Every photo is kept.
+Tapping a place on the map shows its photo task; a point of interest's task only shows to
+players standing there. Every photo is kept.
+
+## Places during a game
+
+On a game page, **🍺 Bars and points of interest** lets the gamemaster add places on the map (3
+random items each; players hear about new ones while the game runs), click one on the map to
+rename it, change its task, radius or items, or delete it (with the photos taken there). While
+the game runs, **💥 Explode** blows a place up: everyone standing there (fresh position) loses the
+chosen HP, its items are destroyed and it becomes "Ruin of …", a place that no longer holds
+anything. Deaths stay secret until the fallen are announced.
 
 ## Points of interest
 

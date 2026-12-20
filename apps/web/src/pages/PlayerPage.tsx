@@ -239,7 +239,7 @@ export function PlayerPage({ name }: { name: string }) {
   const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
   const atBar =
     running && me.position && fresh
-      ? game.hotspots.find((h) => distanceM(me.position!, h) <= h.radiusM + allowance)
+      ? game.hotspots.find((h) => !h.ruined && distanceM(me.position!, h) <= h.radiusM + allowance)
       : undefined;
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
 

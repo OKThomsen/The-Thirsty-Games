@@ -13,8 +13,10 @@ export interface GameHotspot {
   id: number;
   /** A bar, or a point of interest (take a photo there to unlock its items). */
   kind: 'bar' | 'poi';
-  /** Points of interest: what the photo should show. */
+  /** Points of interest: what the photo should show (players see it only when standing there). */
   task: string | null;
+  /** Blown up: "Ruin of …", holds nothing. */
+  ruined: boolean;
   name: string;
   lat: number;
   lng: number;
@@ -40,7 +42,8 @@ export interface GameEvent {
     | 'damage'
     | 'gamemaker'
     | 'battle'
-    | 'trade';
+    | 'trade'
+    | 'explosion';
   tributeId: number | null;
   message: string | null;
   fallen: string[];

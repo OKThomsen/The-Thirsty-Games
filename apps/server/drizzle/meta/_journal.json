@@ -78,6 +78,13 @@
       "when": 1797802477784,
       "tag": "0010_bar_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797802789548,
+      "tag": "0011_ruins",
+      "breakpoints": true
     }
   ]
 }

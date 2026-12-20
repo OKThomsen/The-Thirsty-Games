@@ -22,6 +22,7 @@ import {
   type BattleAction,
 } from '../games/battles.js';
 import {
+  atBar,
   barCheck,
   cachesNear,
   freshPosition,
@@ -122,7 +123,12 @@ export const playerRoutes: FastifyPluginAsync<{
         zone: game.zone,
         zoneShrink: game.zoneShrink,
         cornucopia: game.cornucopia,
-        hotspots: hotspots.map(({ gameId: _, ...h }) => h),
+        // A point of interest's task shows only to those standing there.
+        hotspots: hotspots.map(({ gameId: _, ...h }) => {
+          const spot = freshPosition(tribute);
+          const here = spot !== null && atBar(spot, h);
+          return h.kind === 'poi' && !here ? { ...h, task: null } : h;
+        }),
         hazards: await hazardsOf(db, game.id),
         total: counts?.total ?? 0,
         remaining: counts?.remaining ?? 0,

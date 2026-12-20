@@ -11,6 +11,7 @@ const ICON: Record<GameEvent['kind'], string> = {
   gamemaker: '🛠',
   battle: '⚔',
   trade: '🤝',
+  explosion: '💥',
 };
 
 /** A news feed, newest first. `names` labels private news with whose it is (gamemaster view). */

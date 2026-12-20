@@ -35,7 +35,11 @@ export const nearCache = (spot: Spot, cache: LatLng) =>
   CACHE_VISIBLE_M + Math.min(spot.accuracyM ?? 0, CACHE_ACCURACY_ALLOWANCE_M);
 
 /** Why a tribute doesn't count as being at this bar, or null if they do. */
-export function barCheck(tribute: Tribute, bar: Hotspot): 'no_position' | 'not_at_bar' | null {
+export function barCheck(
+  tribute: Tribute,
+  bar: Hotspot,
+): 'ruined' | 'no_position' | 'not_at_bar' | null {
+  if (bar.ruined) return 'ruined';
   const position = freshPosition(tribute);
   if (!position) return 'no_position';
   return atBar(position, bar) ? null : 'not_at_bar';
@@ -63,7 +67,7 @@ export async function leaveItems(
 ): Promise<{ bar: string } | { cache: number } | null> {
   if (items.length === 0) return null;
   const bars = await tx.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
-  const bar = bars.find((b) => atBar(spot, b));
+  const bar = bars.find((b) => !b.ruined && atBar(spot, b));
   const add = JSON.stringify(items);
   if (bar) {
     await tx

@@ -7,6 +7,8 @@ import {
   rollItems,
   itemByKey,
   STOCK_KEYS,
+  RANDOM_ITEM,
+  type LatLng,
   addedItems,
   DEFAULT_POI_TASK,
   startingStock,
@@ -35,7 +37,8 @@ import {
 import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
-import { trackMovement } from '../games/stats.js';
+import { bumpStats, trackMovement } from '../games/stats.js';
+import { atBar, freshPosition, lockGame } from '../games/places.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams, latLngSchema } from './schemas.js';
 
@@ -385,10 +388,11 @@ export const gameRoutes: FastifyPluginAsync<{
     },
     async (request, reply) => {
       const [before] = await db
-        .select({ stock: gameHotspots.stock })
+        .select({ stock: gameHotspots.stock, ruined: gameHotspots.ruined })
         .from(gameHotspots)
         .where(eq(gameHotspots.id, request.params.hotspotId));
       // Adding items is a restock: players coming back are asked for a new photo.
+      if (before?.ruined) return reply.code(409).send({ error: 'ruined' });
       const restocked = before && addedItems(before.stock, request.body.stock).length > 0;
       const [bar] = await db
         .update(gameHotspots)
@@ -604,6 +608,236 @@ export const gameRoutes: FastifyPluginAsync<{
     },
   );
 
+  const placeParams = {
+    type: 'object',
+    required: ['id', 'hotspotId'],
+    properties: {
+      id: { type: 'integer', minimum: 1 },
+      hotspotId: { type: 'integer', minimum: 1 },
+    },
+  } as const;
+  const placeName = { type: 'string', minLength: 1, maxLength: 60 } as const;
+  const placeTask = { type: ['string', 'null'], maxLength: 200 } as const;
+  const placeRadius = { type: 'integer', minimum: 5, maximum: 500 } as const;
+
+  /** Adds a bar or point of interest to a game, in any state. No preset: random items. */
+  app.post<{
+    Params: { id: number };
+    Body: {
+      kind: 'bar' | 'poi';
+      name: string;
+      task?: string | null;
+      position: LatLng;
+      radiusM: number;
+      stock?: string[];
+    };
+  }>(
+    '/games/:id/hotspots',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['kind', 'name', 'position', 'radiusM'],
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', enum: ['bar', 'poi'] },
+            name: placeName,
+            task: placeTask,
+            position: latLngSchema,
+            radiusM: placeRadius,
+            stock: {
+              type: 'array',
+              maxItems: 100,
+              items: { type: 'string', enum: [...STOCK_KEYS, RANDOM_ITEM] },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const [game] = await db.select().from(games).where(eq(games.id, gameId));
+      if (!game) return reply.code(404).send({ error: 'not_found' });
+      const { kind, name, task, position, radiusM, stock } = request.body;
+      const [place] = await db
+        .insert(gameHotspots)
+        .values({
+          gameId,
+          kind,
+          name: name.trim(),
+          task: kind === 'poi' ? task?.trim() || DEFAULT_POI_TASK : null,
+          lat: position.lat,
+          lng: position.lng,
+          radiusM,
+          stock: startingStock(stock),
+        })
+        .returning();
+      if (game.status === 'running') {
+        await db.insert(gameEvents).values({
+          gameId,
+          kind: 'gamemaker',
+          message:
+            kind === 'bar'
+              ? `🍺 A new bar has opened: ${place!.name}.`
+              : `📸 A new point of interest has appeared: ${place!.name}.`,
+        });
+      }
+      hub.gameChanged(gameId);
+      return reply.code(201).send({ id: place!.id });
+    },
+  );
+
+  /** Renames a place, changes its task or check-in radius. */
+  app.patch<{
+    Params: { id: number; hotspotId: number };
+    Body: { name?: string; task?: string | null; radiusM?: number };
+  }>(
+    '/games/:id/hotspots/:hotspotId',
+    {
+      schema: {
+        params: placeParams,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { name: placeName, task: placeTask, radiusM: placeRadius },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { name, task, radiusM } = request.body;
+      const [place] = await db
+        .update(gameHotspots)
+        .set({
+          ...(name !== undefined ? { name: name.trim() } : {}),
+          ...(task !== undefined ? { task: task?.trim() || DEFAULT_POI_TASK } : {}),
+          ...(radiusM !== undefined ? { radiusM } : {}),
+        })
+        .where(
+          and(
+            eq(gameHotspots.id, request.params.hotspotId),
+            eq(gameHotspots.gameId, request.params.id),
+          ),
+        )
+        .returning({ id: gameHotspots.id });
+      if (!place) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Removes a place and the photos taken there. */
+  app.delete<{ Params: { id: number; hotspotId: number } }>(
+    '/games/:id/hotspots/:hotspotId',
+    { schema: { params: placeParams } },
+    async (request, reply) => {
+      const photos = await db
+        .select({ file: gamePhotos.file })
+        .from(gamePhotos)
+        .where(eq(gamePhotos.hotspotId, request.params.hotspotId));
+      const [place] = await db
+        .delete(gameHotspots)
+        .where(
+          and(
+            eq(gameHotspots.id, request.params.hotspotId),
+            eq(gameHotspots.gameId, request.params.id),
+          ),
+        )
+        .returning({ id: gameHotspots.id });
+      if (!place) return reply.code(404).send({ error: 'not_found' });
+      for (const p of photos) await rm(join(photosDir, p.file), { force: true });
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * Blows up a bar or point of interest: tributes standing there (fresh position) lose `damage`
+   * HP, its items are destroyed, and it becomes "Ruin of …". Deaths stay secret until announced.
+   */
+  app.post<{ Params: { id: number; hotspotId: number }; Body: { damage: number } }>(
+    '/games/:id/hotspots/:hotspotId/explode',
+    {
+      schema: {
+        params: placeParams,
+        body: {
+          type: 'object',
+          required: ['damage'],
+          additionalProperties: false,
+          properties: { damage: { type: 'integer', minimum: 0, maximum: 100 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const { damage } = request.body;
+      const now = new Date();
+      const result = await db.transaction(async (tx) => {
+        await lockGame(tx, gameId);
+        const [place] = await tx
+          .select()
+          .from(gameHotspots)
+          .where(
+            and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, gameId)),
+          );
+        if (!place) return { error: 'not_found', code: 404 } as const;
+        if (place.ruined) return { error: 'ruined', code: 409 } as const;
+        const alive = await tx
+          .select()
+          .from(tributes)
+          .where(and(eq(tributes.gameId, gameId), eq(tributes.alive, true)));
+        const victims = alive.filter((t) => {
+          const spot = freshPosition(t, now.getTime());
+          return spot !== null && atBar(spot, place);
+        });
+        let killed = 0;
+        for (const t of victims) {
+          const hp = Math.max(0, t.hp - damage);
+          if (hp === 0) killed++;
+          await tx
+            .update(tributes)
+            .set({
+              hp,
+              stats: bumpStats({ hazardDamage: t.hp - hp }),
+              ...(hp === 0
+                ? {
+                    alive: false,
+                    diedAt: now,
+                    death: { cause: 'explosion' as const, detail: place.name },
+                  }
+                : {}),
+            })
+            .where(eq(tributes.id, t.id));
+        }
+        if (victims.length > 0) {
+          await tx.insert(gameEvents).values(
+            victims.map((t) => ({
+              gameId,
+              tributeId: t.id,
+              kind: 'damage' as const,
+              message: `💥 ${place.name} exploded around you! You lost ${Math.min(damage, t.hp)} HP.`,
+            })),
+          );
+        }
+        await tx
+          .update(gameHotspots)
+          .set({ ruined: true, name: `Ruin of ${place.name}`, stock: [], restockedAt: null })
+          .where(eq(gameHotspots.id, place.id));
+        await tx.insert(gameEvents).values({
+          gameId,
+          kind: 'explosion',
+          message: `💥 The Gamemakers blew up ${place.name}!`,
+        });
+        return { hit: victims.length, killed, code: 200 } as const;
+      });
+      if ('error' in result) return reply.code(result.code).send({ error: result.error });
+      hub.gameChanged(gameId);
+      return { hit: result.hit, killed: result.killed };
+    },
+  );
+
   /** Test tool: moves a tribute, as if their phone had sent this position. Testing mode only. */
   app.post<{ Params: { id: number; tributeId: number }; Body: { lat: number; lng: number } }>(
     '/games/:id/tributes/:tributeId/position',
@@ -676,7 +910,11 @@ export const gameRoutes: FastifyPluginAsync<{
         .select({ id: gameHotspots.id, name: gameHotspots.name })
         .from(gameHotspots)
         .where(
-          and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)),
+          and(
+            eq(gameHotspots.gameId, gameId),
+            inArray(gameHotspots.id, request.body.hotspotIds),
+            eq(gameHotspots.ruined, false),
+          ),
         );
       // Each bar gets its own random items.
       for (const bar of bars) {
@@ -839,6 +1077,7 @@ export const gameRoutes: FastifyPluginAsync<{
     const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
     let best: { name: string; d: number } | null = null;
     for (const bar of bars) {
+      if (bar.ruined) continue;
       const d = distanceM(area.center, bar);
       if (d <= 150 && (!best || d < best.d)) best = { name: bar.name, d };
     }

@@ -1,0 +1,1 @@
+ALTER TABLE "game_hotspots" ADD COLUMN "ruined" boolean DEFAULT false NOT NULL;

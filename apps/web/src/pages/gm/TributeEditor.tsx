@@ -171,34 +171,3 @@ export function TributeEditor({
     </div>
   );
 }
-
-/** Full control over what lies at each bar. */
-export function BarStockTool({ state, act }: { state: GameState; act: GameAction }) {
-  const [barId, setBarId] = useState<number | null>(null);
-  const bar = state.hotspots.find((h) => h.id === barId);
-  return (
-    <details className="tool">
-      <summary>🍺 Bar stock</summary>
-      <select
-        value={barId ?? ''}
-        onChange={(e) => setBarId(e.target.value ? Number(e.target.value) : null)}
-      >
-        <option value="">Choose a bar…</option>
-        {state.hotspots.map((h) => (
-          <option key={h.id} value={h.id}>
-            {h.kind === 'poi' ? '📸' : '🍺'} {h.name} ({h.stock.length} items)
-          </option>
-        ))}
-      </select>
-      {bar && (
-        <ItemListEditor
-          items={bar.stock}
-          onChange={(stock) =>
-            act({ path: `/hotspots/${bar.id}/stock`, method: 'PUT', body: { stock } })
-          }
-        />
-      )}
-      <p className="muted small">Changes are saved at once. Players are not told.</p>
-    </details>
-  );
-}

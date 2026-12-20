@@ -30,6 +30,7 @@ export interface Highlight {
     | 'zone'
     | 'hazard'
     | 'gamemaker'
+    | 'explosion'
     | 'trade'
     | 'photo';
   icon: string;
@@ -65,7 +66,14 @@ export async function buildRecap(db: Database, game: Game) {
           // Public news, and the sponsors' gifts (private while playing).
           and(
             isNull(gameEvents.tributeId),
-            inArray(gameEvents.kind, ['fallen', 'airdrop', 'zone', 'hazard', 'gamemaker']),
+            inArray(gameEvents.kind, [
+              'fallen',
+              'airdrop',
+              'zone',
+              'hazard',
+              'gamemaker',
+              'explosion',
+            ]),
           ),
           eq(gameEvents.kind, 'sponsor'),
         ),
@@ -136,7 +144,9 @@ export async function buildRecap(db: Database, game: Game) {
         ? 'was caught outside the arena'
         : t.death.cause === 'hazard'
           ? `was killed by ${t.death.detail ?? 'a hazard'}`
-          : 'was taken out by the Gamemakers';
+          : t.death.cause === 'explosion'
+            ? `died when ${t.death.detail ?? 'a bar'} exploded`
+            : 'was taken out by the Gamemakers';
     add(t.diedAt, 'death', '☠', `${name(t.id)} ${by}.`);
   }
   for (const e of events) {
@@ -157,7 +167,9 @@ export async function buildRecap(db: Database, game: Game) {
       // News lines speak to the players ("Be inside it!"): keep the first sentence.
       const first = e.message.match(/^.*?[.!](?=\s|$)/)?.[0] ?? e.message;
       const icon =
-        { airdrop: '📦', zone: '⭕', hazard: '☣', gamemaker: '🛠' }[e.kind as string] ?? '•';
+        { airdrop: '📦', zone: '⭕', hazard: '☣', gamemaker: '🛠', explosion: '💥' }[
+          e.kind as string
+        ] ?? '•';
       add(
         e.createdAt,
         e.kind as Highlight['kind'],
@@ -204,6 +216,7 @@ export async function buildRecap(db: Database, game: Game) {
       hotspots: bars.map((b) => ({
         id: b.id,
         kind: b.kind,
+        ruined: b.ruined,
         name: b.name,
         lat: b.lat,
         lng: b.lng,

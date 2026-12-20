@@ -1249,3 +1249,6 @@ table.stats tr.survivor td {
   gap: 0.25rem;
   max-width: 14rem;
 }
+.pin-ruin {
+  filter: grayscale(1) drop-shadow(0 1px 2px black);
+}
