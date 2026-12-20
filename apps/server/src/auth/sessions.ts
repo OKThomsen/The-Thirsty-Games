@@ -28,11 +28,16 @@ export interface SessionUser {
 export async function createGmSession(db: Database, gamemasterId: number): Promise<string> {
   const token = newToken();
   await db.delete(gmSessions).where(lte(gmSessions.expiresAt, new Date()));
-  await db.insert(gmSessions).values({ id: hashToken(token), gamemasterId, expiresAt: sessionExpiry() });
+  await db
+    .insert(gmSessions)
+    .values({ id: hashToken(token), gamemasterId, expiresAt: sessionExpiry() });
   return token;
 }
 
-export async function gamemasterForToken(db: Database, token: string): Promise<SessionGamemaster | null> {
+export async function gamemasterForToken(
+  db: Database,
+  token: string,
+): Promise<SessionGamemaster | null> {
   const [row] = await db
     .select({ id: gamemasters.id, username: gamemasters.username })
     .from(gmSessions)
@@ -44,7 +49,9 @@ export async function gamemasterForToken(db: Database, token: string): Promise<S
 export async function createUserSession(db: Database, userId: number): Promise<string> {
   const token = newToken();
   await db.delete(userSessions).where(lte(userSessions.expiresAt, new Date()));
-  await db.insert(userSessions).values({ id: hashToken(token), userId, expiresAt: sessionExpiry() });
+  await db
+    .insert(userSessions)
+    .values({ id: hashToken(token), userId, expiresAt: sessionExpiry() });
   return token;
 }
 

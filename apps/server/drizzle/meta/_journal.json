@@ -43,6 +43,13 @@
       "when": 1797791163402,
       "tag": "0005_drop_bar_supplies",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797792381887,
+      "tag": "0006_battles",
+      "breakpoints": true
     }
   ]
 }

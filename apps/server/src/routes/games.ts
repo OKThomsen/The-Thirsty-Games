@@ -17,7 +17,17 @@ import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { arenas, gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
+import {
+  arenas,
+  gameBattles,
+  gameEvents,
+  gameHazards,
+  gameHotspots,
+  games,
+  tributes,
+  users,
+} from '../db/schema.js';
+import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
 import type { LiveHub } from '../live.js';
@@ -30,10 +40,11 @@ const tributeParams = {
 } as const;
 
 /** Running games, for the gamemaster: create from an arena, add tributes, start, shrink, finish. */
-export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTools?: boolean }> = async (
-  app,
-  { db, hub, testTools = false },
-) => {
+export const gameRoutes: FastifyPluginAsync<{
+  db: Database;
+  hub: LiveHub;
+  testTools?: boolean;
+}> = async (app, { db, hub, testTools = false }) => {
   app.addHook('preHandler', requireGamemaster);
 
   app.get('/games', async () =>
@@ -70,7 +81,12 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       const id = await db.transaction(async (tx) => {
         const [game] = await tx
           .insert(games)
-          .values({ name: request.body.name, arenaId: arena.id, zone: arena.zone, cornucopia: arena.cornucopia })
+          .values({
+            name: request.body.name,
+            arenaId: arena.id,
+            zone: arena.zone,
+            cornucopia: arena.cornucopia,
+          })
           .returning({ id: games.id });
         if (arena.hotspots.length > 0) {
           await tx.insert(gameHotspots).values(
@@ -91,9 +107,15 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     },
   );
 
-  app.get<{ Params: { id: number } }>('/games/:id', { schema: { params: idParams } }, async (request, reply) => {
-    return (await gameState(db, request.params.id)) ?? reply.code(404).send({ error: 'not_found' });
-  });
+  app.get<{ Params: { id: number } }>(
+    '/games/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      return (
+        (await gameState(db, request.params.id)) ?? reply.code(404).send({ error: 'not_found' })
+      );
+    },
+  );
 
   /** The game /live shows. */
   app.get('/live/game', async () => {
@@ -101,13 +123,20 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     return { game: id === null ? null : await gameState(db, id) };
   });
 
-  app.delete<{ Params: { id: number } }>('/games/:id', { schema: { params: idParams } }, async (request, reply) => {
-    const [row] = await db.delete(games).where(eq(games.id, request.params.id)).returning({ id: games.id });
-    if (!row) return reply.code(404).send({ error: 'not_found' });
-    hub.gamesChanged();
-    hub.gameChanged(row.id);
-    return reply.code(204).send();
-  });
+  app.delete<{ Params: { id: number } }>(
+    '/games/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .delete(games)
+        .where(eq(games.id, request.params.id))
+        .returning({ id: games.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gamesChanged();
+      hub.gameChanged(row.id);
+      return reply.code(204).send();
+    },
+  );
 
   /** Adds an approved player. A player is in one unfinished game at a time. */
   app.post<{ Params: { id: number }; Body: { userId: number } }>(
@@ -138,7 +167,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
         .where(and(eq(tributes.userId, user.id), ne(games.status, 'finished')))
         .limit(1);
       if (busy) return reply.code(409).send({ error: 'already_in_a_game' });
-      await db.insert(tributes).values({ gameId, userId: user.id, hp: STARTING_HP, maxHp: STARTING_HP });
+      await db
+        .insert(tributes)
+        .values({ gameId, userId: user.id, hp: STARTING_HP, maxHp: STARTING_HP });
       hub.gameChanged(gameId);
       hub.gamesChanged();
       return reply.code(201).send();
@@ -151,7 +182,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
     async (request, reply) => {
       const [row] = await db
         .delete(tributes)
-        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
+        .where(
+          and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)),
+        )
         .returning({ id: tributes.id });
       if (!row) return reply.code(404).send({ error: 'not_found' });
       hub.gameChanged(request.params.id);
@@ -161,7 +194,8 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
   );
 
   /** setup → running → finished. */
-  const transition = (from: 'setup' | 'running', to: 'running' | 'finished') =>
+  const transition =
+    (from: 'setup' | 'running', to: 'running' | 'finished') =>
     async (request: { params: { id: number } }, reply: FastifyReply) => {
       const now = new Date();
       const [row] = await db
@@ -176,8 +210,16 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       hub.gamesChanged();
       return reply.code(204).send();
     };
-  app.post<{ Params: { id: number } }>('/games/:id/start', { schema: { params: idParams } }, transition('setup', 'running'));
-  app.post<{ Params: { id: number } }>('/games/:id/finish', { schema: { params: idParams } }, transition('running', 'finished'));
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/start',
+    { schema: { params: idParams } },
+    transition('setup', 'running'),
+  );
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/finish',
+    { schema: { params: idParams } },
+    transition('running', 'finished'),
+  );
 
   /**
    * Kills a tribute by hand (until battles do it). Players don't learn about it until the
@@ -255,21 +297,30 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
           killed = true;
         } else if (hp > 0 && !before.alive) {
           // A fresh start: no zone damage for one interval after coming back.
-          Object.assign(change, { alive: true, diedAt: null, deathAnnouncedAt: null, penaltyLog: { zone: now.toISOString() } });
+          Object.assign(change, {
+            alive: true,
+            diedAt: null,
+            deathAnnouncedAt: null,
+            penaltyLog: { zone: now.toISOString() },
+          });
           revived = true;
         }
       }
       const notes: string[] = [];
       if (revived) notes.push(`💚 The Gamemakers brought you back with ${hp} HP.`);
-      else if (hp !== undefined && hp !== before.hp && !killed) notes.push(`🛠 The Gamemakers set your HP to ${hp}.`);
-      if (maxHp !== undefined && maxHp !== before.maxHp) notes.push(`🛠 Your max HP is now ${maxHp}.`);
+      else if (hp !== undefined && hp !== before.hp && !killed)
+        notes.push(`🛠 The Gamemakers set your HP to ${hp}.`);
+      if (maxHp !== undefined && maxHp !== before.maxHp)
+        notes.push(`🛠 Your max HP is now ${maxHp}.`);
       if (items !== undefined && JSON.stringify(items) !== JSON.stringify(before.items)) {
         notes.push('🛠 The Gamemakers changed your inventory.');
       }
       await db.transaction(async (tx) => {
         await tx.update(tributes).set(change).where(eq(tributes.id, tributeId));
         if (notes.length > 0) {
-          await tx.insert(gameEvents).values({ gameId, tributeId, kind: 'gamemaker', message: notes.join(' ') });
+          await tx
+            .insert(gameEvents)
+            .values({ gameId, tributeId, kind: 'gamemaker', message: notes.join(' ') });
         }
         // Players had been told this tribute fell: tell them it was a mistake.
         if (revived && before.deathAnnouncedAt) {
@@ -293,13 +344,18 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
         params: {
           type: 'object',
           required: ['id', 'hotspotId'],
-          properties: { id: { type: 'integer', minimum: 1 }, hotspotId: { type: 'integer', minimum: 1 } },
+          properties: {
+            id: { type: 'integer', minimum: 1 },
+            hotspotId: { type: 'integer', minimum: 1 },
+          },
         },
         body: {
           type: 'object',
           required: ['stock'],
           additionalProperties: false,
-          properties: { stock: { type: 'array', maxItems: 200, items: { type: 'string', enum: GIFT_KEYS } } },
+          properties: {
+            stock: { type: 'array', maxItems: 200, items: { type: 'string', enum: GIFT_KEYS } },
+          },
         },
       },
     },
@@ -307,9 +363,47 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       const [bar] = await db
         .update(gameHotspots)
         .set({ stock: request.body.stock })
-        .where(and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, request.params.id)))
+        .where(
+          and(
+            eq(gameHotspots.id, request.params.hotspotId),
+            eq(gameHotspots.gameId, request.params.id),
+          ),
+        )
         .returning({ id: gameHotspots.id });
       if (!bar) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(request.params.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Stops a battle (a mistake, a row with the bar staff, or the Gamemakers just say so). */
+  app.post<{ Params: { id: number; battleId: number } }>(
+    '/games/:id/battles/:battleId/stop',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'battleId'],
+          properties: {
+            id: { type: 'integer', minimum: 1 },
+            battleId: { type: 'integer', minimum: 1 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [battle] = await db
+        .select({ id: gameBattles.id })
+        .from(gameBattles)
+        .where(
+          and(
+            eq(gameBattles.id, request.params.battleId),
+            eq(gameBattles.gameId, request.params.id),
+          ),
+        );
+      if (!battle) return reply.code(404).send({ error: 'not_found' });
+      const result = await act(db, battle.id, 'gamemaster', { kind: 'stop' });
+      if (typeof result === 'string') return reply.code(409).send({ error: result });
       hub.gameChanged(request.params.id);
       return reply.code(204).send();
     },
@@ -329,18 +423,31 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
           .select({ id: tributes.id, name: users.displayName })
           .from(tributes)
           .innerJoin(users, eq(users.id, tributes.userId))
-          .where(and(eq(tributes.gameId, gameId), eq(tributes.alive, false), isNull(tributes.deathAnnouncedAt)))
+          .where(
+            and(
+              eq(tributes.gameId, gameId),
+              eq(tributes.alive, false),
+              isNull(tributes.deathAnnouncedAt),
+            ),
+          )
           .orderBy(asc(tributes.diedAt))
           .for('update');
         if (fallen.length === 0) return null;
         await tx
           .update(tributes)
           .set({ deathAnnouncedAt: new Date() })
-          .where(inArray(tributes.id, fallen.map((f) => f.id)));
+          .where(
+            inArray(
+              tributes.id,
+              fallen.map((f) => f.id),
+            ),
+          );
         const [counts] = await tx
           .select({
             total: count(),
-            remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(Number),
+            remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(
+              Number,
+            ),
           })
           .from(tributes)
           .where(eq(tributes.gameId, gameId));
@@ -367,7 +474,10 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
    * `delayMin` the zone starts closing in, and it reaches the target `durationMin` later. The
    * target must fit inside the current zone. One shrink at a time.
    */
-  app.post<{ Params: { id: number }; Body: { target: Circle; delayMin: number; durationMin: number } }>(
+  app.post<{
+    Params: { id: number };
+    Body: { target: Circle; delayMin: number; durationMin: number };
+  }>(
     '/games/:id/zone',
     {
       schema: {
@@ -389,8 +499,10 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       if (!game) return;
       if (game.zoneShrink) return reply.code(409).send({ error: 'shrink_in_progress' });
       const { target, delayMin, durationMin } = request.body;
-      if (target.radiusM < MIN_ZONE_RADIUS_M) return reply.code(400).send({ error: 'zone_too_small' });
-      if (!circleWithin(target, game.zone)) return reply.code(400).send({ error: 'zone_not_inside' });
+      if (target.radiusM < MIN_ZONE_RADIUS_M)
+        return reply.code(400).send({ error: 'zone_too_small' });
+      if (!circleWithin(target, game.zone))
+        return reply.code(400).send({ error: 'zone_not_inside' });
       const now = Date.now();
       const startsAt = now + delayMin * 60_000;
       const zoneShrink: ZoneShrink = {
@@ -416,16 +528,27 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
   );
 
   /** Calls off an announced shrink before it starts closing in. */
-  app.delete<{ Params: { id: number } }>('/games/:id/zone', { schema: { params: idParams } }, async (request, reply) => {
-    const game = await runningGame(request.params.id, reply);
-    if (!game) return;
-    if (!game.zoneShrink) return reply.code(404).send({ error: 'not_found' });
-    if (Date.now() >= Date.parse(game.zoneShrink.startsAt)) return reply.code(409).send({ error: 'shrink_started' });
-    await db.update(games).set({ zoneShrink: null }).where(eq(games.id, game.id));
-    await db.insert(gameEvents).values({ gameId: game.id, kind: 'zone', message: '⭕ The Gamemakers changed their minds: the arena stays as it is.' });
-    hub.gameChanged(game.id);
-    return reply.code(204).send();
-  });
+  app.delete<{ Params: { id: number } }>(
+    '/games/:id/zone',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const game = await runningGame(request.params.id, reply);
+      if (!game) return;
+      if (!game.zoneShrink) return reply.code(404).send({ error: 'not_found' });
+      if (Date.now() >= Date.parse(game.zoneShrink.startsAt))
+        return reply.code(409).send({ error: 'shrink_started' });
+      await db.update(games).set({ zoneShrink: null }).where(eq(games.id, game.id));
+      await db
+        .insert(gameEvents)
+        .values({
+          gameId: game.id,
+          kind: 'zone',
+          message: '⭕ The Gamemakers changed their minds: the arena stays as it is.',
+        });
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
 
   /**
    * Test tool: moves a tribute, as if their phone had sent this position. Only when the server runs
@@ -440,8 +563,16 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       const seenAt = new Date();
       const [t] = await db
         .update(tributes)
-        .set({ lastLat: lat, lastLng: lng, lastAccuracyM: 5, lastSource: 'browser', lastSeenAt: seenAt })
-        .where(and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)))
+        .set({
+          lastLat: lat,
+          lastLng: lng,
+          lastAccuracyM: 5,
+          lastSource: 'browser',
+          lastSeenAt: seenAt,
+        })
+        .where(
+          and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)),
+        )
         .returning();
       if (!t) return reply.code(404).send({ error: 'not_found' });
       hub.position({
@@ -471,7 +602,12 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
           required: ['hotspotIds', 'count'],
           additionalProperties: false,
           properties: {
-            hotspotIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'integer', minimum: 1 } },
+            hotspotIds: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 200,
+              items: { type: 'integer', minimum: 1 },
+            },
             count: { type: 'integer', minimum: 1, maximum: 20 },
           },
         },
@@ -484,7 +620,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       const bars = await db
         .select({ id: gameHotspots.id, name: gameHotspots.name })
         .from(gameHotspots)
-        .where(and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)));
+        .where(
+          and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)),
+        );
       // Each bar gets its own random items.
       for (const bar of bars) {
         const drop = JSON.stringify(rollItems(request.body.count));
@@ -535,7 +673,8 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
       if (!tribute) return reply.code(404).send({ error: 'not_found' });
       if (!tribute.alive) return reply.code(409).send({ error: 'dead' });
       const given = giveItem(tribute.items, request.body.item);
-      if (given.pending && tribute.pendingItem) return reply.code(409).send({ error: 'pending_item' });
+      if (given.pending && tribute.pendingItem)
+        return reply.code(409).send({ error: 'pending_item' });
       const note = request.body.message?.trim();
       await db.transaction(async (tx) => {
         await tx
@@ -604,7 +743,10 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
         params: {
           type: 'object',
           required: ['id', 'hazardId'],
-          properties: { id: { type: 'integer', minimum: 1 }, hazardId: { type: 'integer', minimum: 1 } },
+          properties: {
+            id: { type: 'integer', minimum: 1 },
+            hazardId: { type: 'integer', minimum: 1 },
+          },
         },
       },
     },
@@ -615,7 +757,9 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub; testTo
         .where(and(eq(gameHazards.id, request.params.hazardId), eq(gameHazards.gameId, gameId)))
         .returning();
       if (!hazard) return reply.code(404).send({ error: 'not_found' });
-      await db.insert(gameEvents).values({ gameId, kind: 'hazard', message: `The ${hazard.name} has cleared.` });
+      await db
+        .insert(gameEvents)
+        .values({ gameId, kind: 'hazard', message: `The ${hazard.name} has cleared.` });
       hub.gameChanged(gameId);
       return reply.code(204).send();
     },
@@ -657,10 +801,12 @@ const STARTING_STOCK = 3;
 function minutes(min: number): string {
   if (min < 1) return `${Math.round(min * 60)} seconds`;
   const n = Math.round(min);
-  return `${n} minute${n === 1 ? "" : "s"}`;
+  return `${n} minute${n === 1 ? '' : 's'}`;
 }
 
 /** "A", "A and B", "A, B and C". */
 function listOf(names: string[]): string {
-  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }

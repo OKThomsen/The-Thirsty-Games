@@ -14,7 +14,12 @@ export const arenaRoutes: FastifyPluginAsync<{ db: Database }> = async (app, { d
 
   app.get('/arenas', async () =>
     db
-      .select({ id: arenas.id, name: arenas.name, hotspots: arenas.hotspots, updatedAt: arenas.updatedAt })
+      .select({
+        id: arenas.id,
+        name: arenas.name,
+        hotspots: arenas.hotspots,
+        updatedAt: arenas.updatedAt,
+      })
       .from(arenas)
       .orderBy(desc(arenas.updatedAt))
       .then((rows) =>
@@ -22,15 +27,23 @@ export const arenaRoutes: FastifyPluginAsync<{ db: Database }> = async (app, { d
       ),
   );
 
-  app.get<{ Params: { id: number } }>('/arenas/:id', { schema: { params: idParams } }, async (request, reply) => {
-    const [arena] = await db.select().from(arenas).where(eq(arenas.id, request.params.id));
-    return arena ?? reply.code(404).send({ error: 'not_found' });
-  });
+  app.get<{ Params: { id: number } }>(
+    '/arenas/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [arena] = await db.select().from(arenas).where(eq(arenas.id, request.params.id));
+      return arena ?? reply.code(404).send({ error: 'not_found' });
+    },
+  );
 
-  app.post<{ Body: ArenaBody }>('/arenas', { schema: { body: arenaSchema } }, async (request, reply) => {
-    const [arena] = await db.insert(arenas).values(request.body).returning();
-    return reply.code(201).send(arena);
-  });
+  app.post<{ Body: ArenaBody }>(
+    '/arenas',
+    { schema: { body: arenaSchema } },
+    async (request, reply) => {
+      const [arena] = await db.insert(arenas).values(request.body).returning();
+      return reply.code(201).send(arena);
+    },
+  );
 
   app.put<{ Params: { id: number }; Body: ArenaBody }>(
     '/arenas/:id',
@@ -45,9 +58,16 @@ export const arenaRoutes: FastifyPluginAsync<{ db: Database }> = async (app, { d
     },
   );
 
-  app.delete<{ Params: { id: number } }>('/arenas/:id', { schema: { params: idParams } }, async (request, reply) => {
-    const [row] = await db.delete(arenas).where(eq(arenas.id, request.params.id)).returning({ id: arenas.id });
-    if (!row) return reply.code(404).send({ error: 'not_found' });
-    return reply.code(204).send();
-  });
+  app.delete<{ Params: { id: number } }>(
+    '/arenas/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .delete(arenas)
+        .where(eq(arenas.id, request.params.id))
+        .returning({ id: arenas.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      return reply.code(204).send();
+    },
+  );
 };

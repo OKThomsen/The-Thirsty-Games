@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ODENSE } from './geo.js';
-import { giveItem, hasRoomFor, LOOT_TABLE, rollItems, rollLoot, takeItem, withoutItem } from './loot.js';
+import {
+  giveItem,
+  hasRoomFor,
+  LOOT_TABLE,
+  rollItems,
+  rollLoot,
+  takeItem,
+  withoutItem,
+} from './loot.js';
 import { duePenalties, ZONE_INTERVAL_MIN } from './penalties.js';
 
 describe('loot', () => {
@@ -11,7 +19,10 @@ describe('loot', () => {
 
   it('holds back a weapon when both hands are full', () => {
     expect(giveItem(['knife'], 'bow')).toEqual({ items: ['knife', 'bow'], pending: null });
-    expect(giveItem(['knife', 'axe', 'bread'], 'bow')).toEqual({ items: ['knife', 'axe', 'bread'], pending: 'bow' });
+    expect(giveItem(['knife', 'axe', 'bread'], 'bow')).toEqual({
+      items: ['knife', 'axe', 'bread'],
+      pending: 'bow',
+    });
     expect(giveItem(['knife', 'axe'], 'medkit').pending).toBeNull();
   });
 
@@ -45,10 +56,18 @@ describe('penalties', () => {
   const now = new Date('2026-12-20T20:00:00Z');
   const outside = { lat: ODENSE.lat + 0.01, lng: ODENSE.lng, seenAt: now };
   const inside = { ...ODENSE, seenAt: now };
-  const fog = { id: 7, name: 'Poison fog', area: { center: ODENSE, radiusM: 50 }, damage: 2, intervalMin: 3 };
+  const fog = {
+    id: 7,
+    name: 'Poison fog',
+    area: { center: ODENSE, radiusM: 50 },
+    damage: 2,
+    intervalMin: 3,
+  };
 
   it('hurts tributes outside the zone, once per interval', () => {
-    expect(duePenalties(outside, zone, [], {}, now)).toEqual([{ key: 'zone', label: 'Outside the arena', damage: 1 }]);
+    expect(duePenalties(outside, zone, [], {}, now)).toEqual([
+      { key: 'zone', label: 'Outside the arena', damage: 1 },
+    ]);
     const recently = new Date(now.getTime() - (ZONE_INTERVAL_MIN - 1) * 60_000).toISOString();
     expect(duePenalties(outside, zone, [], { zone: recently }, now)).toEqual([]);
   });

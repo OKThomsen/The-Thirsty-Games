@@ -51,7 +51,10 @@ try {
   switch (command) {
     case 'create': {
       if (!username) throw new Error('Usage: create <username>');
-      const [existing] = await db.select().from(gamemasters).where(eq(gamemasters.username, username));
+      const [existing] = await db
+        .select()
+        .from(gamemasters)
+        .where(eq(gamemasters.username, username));
       if (existing) throw new Error(`Gamemaster "${username}" already exists`);
       // The login form tries gamemasters first, so a player with this name could no longer log in.
       const [user] = await db
@@ -59,7 +62,9 @@ try {
         .from(users)
         .where(eq(sql`lower(${users.username})`, username.toLowerCase()));
       if (user) throw new Error(`A player account is already called "${username}"`);
-      await db.insert(gamemasters).values({ username, passwordHash: await hashPassword(await validPassword()) });
+      await db
+        .insert(gamemasters)
+        .values({ username, passwordHash: await hashPassword(await validPassword()) });
       console.log(`Created gamemaster "${username}"`);
       break;
     }

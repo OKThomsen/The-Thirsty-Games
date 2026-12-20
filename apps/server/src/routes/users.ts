@@ -12,7 +12,10 @@ const idParams = {
 } as const;
 
 /** The gamemaster's list of player accounts: approve new sign-ups, remove accounts. */
-export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (app, { db, hub }) => {
+export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (
+  app,
+  { db, hub },
+) => {
   app.addHook('preHandler', requireGamemaster);
 
   app.get('/users', async () =>
@@ -47,7 +50,10 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     '/users/:id',
     { schema: { params: idParams } },
     async (request, reply) => {
-      const [row] = await db.delete(users).where(eq(users.id, request.params.id)).returning({ id: users.id });
+      const [row] = await db
+        .delete(users)
+        .where(eq(users.id, request.params.id))
+        .returning({ id: users.id });
       if (!row) return reply.code(404).send({ error: 'not_found' });
       hub.gamesChanged();
       return reply.code(204).send();

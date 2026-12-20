@@ -140,7 +140,16 @@ export const tributes = pgTable(
   (t) => [uniqueIndex('tributes_game_user').on(t.gameId, t.userId)],
 );
 
-export const EVENT_KINDS = ['fallen', 'airdrop', 'sponsor', 'hazard', 'zone', 'damage', 'gamemaker'] as const;
+export const EVENT_KINDS = [
+  'fallen',
+  'airdrop',
+  'sponsor',
+  'hazard',
+  'zone',
+  'damage',
+  'gamemaker',
+  'battle',
+] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 /**
@@ -184,4 +193,60 @@ export const gameHazards = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_hazards_game').on(t.gameId)],
+);
+
+/** One line of a battle's log. */
+export interface BattleLogEntry {
+  at: string;
+  round: number;
+  side: 'attacker' | 'defender';
+  kind: 'hit' | 'miss' | 'flee' | 'fled';
+  dice: [number, number];
+  /** The weapon used (strikes only). */
+  weapon?: string;
+  damage?: number;
+  /** The target's HP after a hit. */
+  hp?: number;
+}
+
+export const BATTLE_STATUSES = ['pending', 'active', 'ended'] as const;
+/** How a battle ended: someone died, got away, the challenge was withdrawn, or it was stopped. */
+export const BATTLE_OUTCOMES = ['killed', 'fled', 'cancelled', 'stopped'] as const;
+
+/**
+ * A fight between two tributes. `pending` until the defender accepts (or tries to flee); then
+ * rounds of: both pick a weapon (`choose`), then strikes in speed order (`turn`).
+ * A tribute is in at most one open battle.
+ */
+export const gameBattles = pgTable(
+  'game_battles',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    attackerId: integer('attacker_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    defenderId: integer('defender_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: BATTLE_STATUSES }).notNull().default('pending'),
+    round: integer('round').notNull().default(1),
+    attackerWeapon: text('attacker_weapon'),
+    defenderWeapon: text('defender_weapon'),
+    /** Whose strike it is; null while weapons are being picked. */
+    turn: text('turn', { enum: ['attacker', 'defender'] }),
+    /** Strikes done this round (0, 1; the round ends after 2). */
+    strikes: integer('strikes').notNull().default(0),
+    /** A side whose strike this round was spent on a failed escape. */
+    forfeit: text('forfeit', { enum: ['attacker', 'defender'] }),
+    log: jsonb('log').$type<BattleLogEntry[]>().notNull().default([]),
+    outcome: text('outcome', { enum: BATTLE_OUTCOMES }),
+    /** The side that won (killed, or the one left standing when the other fled). */
+    winner: text('winner', { enum: ['attacker', 'defender'] }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [index('game_battles_game').on(t.gameId)],
 );

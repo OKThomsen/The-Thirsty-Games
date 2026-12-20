@@ -32,12 +32,14 @@ export function rollItems(count: number, random: () => number = Math.random): st
 /** Where an item is carried: weapons in the hands, everything else in the backpack. */
 export type Slot = 'hands' | 'backpack';
 
-export const slotOf = (key: string): Slot => (itemByKey(key)?.kind === 'weapon' ? 'hands' : 'backpack');
+export const slotOf = (key: string): Slot =>
+  itemByKey(key)?.kind === 'weapon' ? 'hands' : 'backpack';
 
 export const SLOT_SIZE: Record<Slot, number> = { hands: MAX_WEAPONS, backpack: BACKPACK_SLOTS };
 
 /** The items carried in one slot. */
-export const inSlot = (items: readonly string[], slot: Slot) => items.filter((key) => slotOf(key) === slot);
+export const inSlot = (items: readonly string[], slot: Slot) =>
+  items.filter((key) => slotOf(key) === slot);
 
 export const weaponCount = (items: readonly string[]) => inSlot(items, 'hands').length;
 
@@ -51,7 +53,10 @@ export function hasRoomFor(items: readonly string[], key: string): boolean {
  * Gives a tribute an item (a sponsor's gift). With no room it isn't added: it becomes `pending`,
  * and the player swaps something for it or leaves it.
  */
-export function giveItem(items: readonly string[], key: string): { items: string[]; pending: string | null } {
+export function giveItem(
+  items: readonly string[],
+  key: string,
+): { items: string[]; pending: string | null } {
   if (!hasRoomFor(items, key)) return { items: [...items], pending: key };
   return { items: [...items, key], pending: null };
 }

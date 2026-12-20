@@ -11,7 +11,14 @@
 // announced yet, one not seen for a while.
 // Running it again changes nothing that already exists.
 
-import { DEFAULT_HOTSPOT_RADIUS_M, ITEMS, ODENSE, rollItems, STARTING_HP, type Hotspot } from '@thirsty/core';
+import {
+  DEFAULT_HOTSPOT_RADIUS_M,
+  ITEMS,
+  ODENSE,
+  rollItems,
+  STARTING_HP,
+  type Hotspot,
+} from '@thirsty/core';
 import { and, eq, like, ne, notLike, sql } from 'drizzle-orm';
 import { hashPassword } from '../auth/password.js';
 import { config } from '../config.js';
@@ -28,8 +35,18 @@ const GAME_NAME = 'Demo Games';
 const DEMO_GAME_PATTERN = 'Demo Games%';
 
 const NAMES = [
-  'Mikkel', 'Freja', 'Anna', 'Jonas', 'Sofie', 'Mads',
-  'Ida', 'Emil', 'Laura', 'Oliver', 'Clara', 'Magnus',
+  'Mikkel',
+  'Freja',
+  'Anna',
+  'Jonas',
+  'Sofie',
+  'Mads',
+  'Ida',
+  'Emil',
+  'Laura',
+  'Oliver',
+  'Clara',
+  'Magnus',
 ];
 /** The last name stays pending, so there's someone to approve. */
 const PENDING = 'Magnus';
@@ -58,7 +75,10 @@ async function seed() {
   const passwordHash = await hashPassword(DUMMY_PASSWORD);
   for (const name of NAMES) {
     const username = `${PREFIX}${name.toLowerCase()}`;
-    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.username, username));
+    const [existing] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.username, username));
     if (existing) continue;
     await db.insert(users).values({
       username,
@@ -78,12 +98,20 @@ async function seed() {
     }));
     [arena] = await db
       .insert(arenas)
-      .values({ name: ARENA_NAME, zone: { center: ODENSE, radiusM: 1100 }, cornucopia: ODENSE, hotspots })
+      .values({
+        name: ARENA_NAME,
+        zone: { center: ODENSE, radiusM: 1100 },
+        cornucopia: ODENSE,
+        hotspots,
+      })
       .returning();
   }
   console.log(`Arena: ${ARENA_NAME}`);
 
-  const [existingGame] = await db.select({ id: games.id }).from(games).where(like(games.name, DEMO_GAME_PATTERN));
+  const [existingGame] = await db
+    .select({ id: games.id })
+    .from(games)
+    .where(like(games.name, DEMO_GAME_PATTERN));
   if (existingGame) {
     console.log(`Game: ${GAME_NAME} (already there)`);
     return;
@@ -96,14 +124,21 @@ async function seed() {
  * Two dummies are dead and announced, one is dead but not announced yet, so "Announce the
  * fallen" has someone to show.
  */
-async function createDemoGame(name: string, arena: typeof arenas.$inferSelect, extraUsernames: string[]) {
+async function createDemoGame(
+  name: string,
+  arena: typeof arenas.$inferSelect,
+  extraUsernames: string[],
+) {
   const dummies = await db
     .select()
     .from(users)
     .where(and(like(users.username, DUMMY_PATTERN), eq(users.status, 'active')));
   const extras: (typeof users.$inferSelect)[] = [];
   for (const username of extraUsernames) {
-    const [user] = await db.select().from(users).where(eq(sql`lower(${users.username})`, username.toLowerCase()));
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(sql`lower(${users.username})`, username.toLowerCase()));
     if (!user) throw new Error(`No player account called "${username}"`);
     if (user.status !== 'active') throw new Error(`"${username}" isn't approved yet`);
     extras.push(user);
@@ -117,7 +152,10 @@ async function createDemoGame(name: string, arena: typeof arenas.$inferSelect, e
   const somewhere = () => {
     const angle = rand() * 2 * Math.PI;
     const distance = Math.sqrt(rand()) * 0.008;
-    return { lat: ODENSE.lat + Math.sin(angle) * distance, lng: ODENSE.lng + Math.cos(angle) * distance * 1.75 };
+    return {
+      lat: ODENSE.lat + Math.sin(angle) * distance,
+      lng: ODENSE.lng + Math.cos(angle) * distance * 1.75,
+    };
   };
 
   await db.transaction(async (tx) => {
@@ -210,7 +248,10 @@ async function newGame(extraUsernames: string[]) {
           notLike(games.name, DEMO_GAME_PATTERN),
         ),
       );
-    if (busy) throw new Error(`"${username}" is in "${busy.game}", which isn't a demo game; finish it first`);
+    if (busy)
+      throw new Error(
+        `"${username}" is in "${busy.game}", which isn't a demo game; finish it first`,
+      );
   }
   const finished = await db
     .update(games)
@@ -228,7 +269,10 @@ async function newGame(extraUsernames: string[]) {
 async function remove() {
   await db.delete(games).where(like(games.name, DEMO_GAME_PATTERN));
   await db.delete(arenas).where(eq(arenas.name, ARENA_NAME));
-  const removed = await db.delete(users).where(like(users.username, DUMMY_PATTERN)).returning({ id: users.id });
+  const removed = await db
+    .delete(users)
+    .where(like(users.username, DUMMY_PATTERN))
+    .returning({ id: users.id });
   console.log(`Removed the demo games, ${ARENA_NAME} and ${removed.length} dummy players`);
 }
 

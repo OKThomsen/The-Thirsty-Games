@@ -1,9 +1,10 @@
-import { distanceM, itemByKey, slotOf, takeItem, withoutItem } from '@thirsty/core';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { distanceM, itemByKey, slotOf, takeItem, validDice, withoutItem } from '@thirsty/core';
+import { and, asc, count, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { gameHotspots, tributes } from '../db/schema.js';
+import { gameHotspots, tributes, users } from '../db/schema.js';
+import { act, challenge, myBattle, openBattleOf, type BattleAction } from '../games/battles.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 
@@ -18,7 +19,8 @@ type Hotspot = typeof gameHotspots.$inferSelect;
 /** Why a tribute doesn't count as being at this bar, or null if they do. */
 function barCheck(tribute: Tribute, hotspot: Hotspot): 'no_position' | 'not_at_bar' | null {
   const position = positionOf(tribute);
-  if (!position || Date.now() - new Date(position.seenAt).getTime() > AT_BAR_FRESH_MS) return 'no_position';
+  if (!position || Date.now() - new Date(position.seenAt).getTime() > AT_BAR_FRESH_MS)
+    return 'no_position';
   const allowance = Math.min(position.accuracyM ?? 0, MAX_ACCURACY_ALLOWANCE_M);
   return distanceM(position, hotspot) <= hotspot.radiusM + allowance ? null : 'not_at_bar';
 }
@@ -34,11 +36,18 @@ const itemBody = {
  * A player's own view and actions. Everything here acts on the logged-in user's own tribute
  * only: there is no tribute id in these routes to tamper with.
  */
-export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (app, { db, hub }) => {
+export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (
+  app,
+  { db, hub },
+) => {
   app.addHook('preHandler', requireActiveUser);
 
   /** The tribute and game of the logged-in player, or a reply saying why not. */
-  const current = async (userId: number, reply: FastifyReply, { alive = true, running = true } = {}) => {
+  const current = async (
+    userId: number,
+    reply: FastifyReply,
+    { alive = true, running = true } = {},
+  ) => {
     const row = await currentTributeOf(db, userId);
     if (!row) {
       void reply.code(409).send({ error: 'not_in_a_game' });
@@ -65,12 +74,20 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       .from(gameHotspots)
       .where(eq(gameHotspots.gameId, game.id))
       .orderBy(asc(gameHotspots.name));
+    const others = await db
+      .select({ id: tributes.id, name: users.displayName })
+      .from(tributes)
+      .innerJoin(users, eq(users.id, tributes.userId))
+      .where(and(eq(tributes.gameId, game.id), ne(tributes.id, tribute.id)))
+      .orderBy(asc(users.displayName));
     // Other tributes stay secret: only how many there are, and how many haven't been announced
     // as fallen. Deaths count only once the gamemaster announces them.
     const [counts] = await db
       .select({
         total: count(),
-        remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(Number),
+        remaining: sql`count(*) filter (where ${tributes.deathAnnouncedAt} is null)`.mapWith(
+          Number,
+        ),
       })
       .from(tributes)
       .where(eq(tributes.gameId, game.id));
@@ -88,7 +105,10 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         remaining: counts?.remaining ?? 0,
         latestFallen: await latestFallen(db, game.id),
         news: await newsFor(db, game.id, tribute.id),
+        // Names only, to pick an opponent: who is alive stays secret.
+        tributes: others,
       },
+      battle: await myBattle(db, game.id, tribute),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -127,7 +147,13 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       const accuracyM = request.body.accuracyM ?? null;
       await db
         .update(tributes)
-        .set({ lastLat: lat, lastLng: lng, lastAccuracyM: accuracyM, lastSource: 'browser', lastSeenAt: seenAt })
+        .set({
+          lastLat: lat,
+          lastLng: lng,
+          lastAccuracyM: accuracyM,
+          lastSource: 'browser',
+          lastSeenAt: seenAt,
+        })
         .where(eq(tributes.id, tribute.id));
       hub.position({
         type: 'position',
@@ -177,7 +203,11 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
           .from(gameHotspots)
           .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, game.id)))
           .for('update');
-        const [tribute] = await tx.select().from(tributes).where(eq(tributes.id, row.tribute.id)).for('update');
+        const [tribute] = await tx
+          .select()
+          .from(tributes)
+          .where(eq(tributes.id, row.tribute.id))
+          .for('update');
         if (!hotspot || !tribute) return { error: 'not_found' } as const;
         const where = barCheck(tribute, hotspot);
         if (where) return { error: where } as const;
@@ -225,49 +255,144 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         if (!taken) return reply.code(400).send({ error: 'bad_swap' });
         items = taken;
       }
-      await db.update(tributes).set({ items, pendingItem: null }).where(eq(tributes.id, tribute.id));
+      await db
+        .update(tributes)
+        .set({ items, pendingItem: null })
+        .where(eq(tributes.id, tribute.id));
       hub.gameChanged(game.id);
       return reply.code(204).send();
     },
   );
 
   /** Uses a healing supply. */
-  app.post<{ Body: { item: string } }>('/me/use', { schema: { body: itemBody } }, async (request, reply) => {
-    const row = await current(request.user!.id, reply);
-    if (!row) return;
-    const { tribute, game } = row;
-    const item = itemByKey(request.body.item);
-    const items = withoutItem(tribute.items, request.body.item);
-    if (!item || !items) return reply.code(400).send({ error: 'not_carried' });
-    if (item.kind !== 'supply' || item.heal <= 0) return reply.code(400).send({ error: 'not_usable' });
-    const hp = Math.min(tribute.maxHp, tribute.hp + item.heal);
-    await db.update(tributes).set({ items, hp }).where(eq(tributes.id, tribute.id));
-    hub.gameChanged(game.id);
-    return { hp };
-  });
+  app.post<{ Body: { item: string } }>(
+    '/me/use',
+    { schema: { body: itemBody } },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { tribute, game } = row;
+      const item = itemByKey(request.body.item);
+      const items = withoutItem(tribute.items, request.body.item);
+      if (!item || !items) return reply.code(400).send({ error: 'not_carried' });
+      if (item.kind !== 'supply' || item.heal <= 0)
+        return reply.code(400).send({ error: 'not_usable' });
+      // No patching up mid-fight.
+      if ((await openBattleOf(db, tribute.id))?.status === 'active')
+        return reply.code(409).send({ error: 'in_battle' });
+      const hp = Math.min(tribute.maxHp, tribute.hp + item.heal);
+      await db.update(tributes).set({ items, hp }).where(eq(tributes.id, tribute.id));
+      hub.gameChanged(game.id);
+      return { hp };
+    },
+  );
 
   /**
    * Drops an item. At a bar it's left there for others to take; anywhere else it's gone.
    * Returns where it went: the bar's name, or null.
    */
-  app.post<{ Body: { item: string } }>('/me/drop', { schema: { body: itemBody } }, async (request, reply) => {
-    const row = await current(request.user!.id, reply, { running: false });
-    if (!row) return;
-    const { tribute, game } = row;
-    const items = withoutItem(tribute.items, request.body.item);
-    if (!items) return reply.code(400).send({ error: 'not_carried' });
-    const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
-    const bar = game.status === 'running' ? bars.find((h) => barCheck(tribute, h) === null) : undefined;
-    await db.transaction(async (tx) => {
-      await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
-      if (bar) {
-        await tx
-          .update(gameHotspots)
-          .set({ stock: sql`${gameHotspots.stock} || ${JSON.stringify([request.body.item])}::jsonb` })
-          .where(eq(gameHotspots.id, bar.id));
+  app.post<{ Body: { item: string } }>(
+    '/me/drop',
+    { schema: { body: itemBody } },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply, { running: false });
+      if (!row) return;
+      const { tribute, game } = row;
+      const items = withoutItem(tribute.items, request.body.item);
+      if (!items) return reply.code(400).send({ error: 'not_carried' });
+      const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
+      const bar =
+        game.status === 'running' ? bars.find((h) => barCheck(tribute, h) === null) : undefined;
+      await db.transaction(async (tx) => {
+        await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        if (bar) {
+          await tx
+            .update(gameHotspots)
+            .set({
+              stock: sql`${gameHotspots.stock} || ${JSON.stringify([request.body.item])}::jsonb`,
+            })
+            .where(eq(gameHotspots.id, bar.id));
+        }
+      });
+      hub.gameChanged(game.id);
+      return { leftAt: bar?.name ?? null, slot: slotOf(request.body.item) };
+    },
+  );
+  /** Challenges another tribute to a battle. No distance check: they accept on their phone. */
+  app.post<{ Body: { tributeId: number } }>(
+    '/me/battle',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['tributeId'],
+          additionalProperties: false,
+          properties: { tributeId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const result = await challenge(db, row.game.id, row.tribute.id, request.body.tributeId);
+      if (typeof result === 'string') return reply.code(409).send({ error: result });
+      hub.gameChanged(row.game.id);
+      return reply.code(201).send({ id: result.id });
+    },
+  );
+
+  /** Acts in the player's own battle: accept, cancel, pick a weapon, strike or flee. */
+  app.post<{
+    Body: {
+      action: 'accept' | 'cancel' | 'weapon' | 'strike' | 'flee';
+      weapon?: string;
+      dice?: number[];
+      step?: number;
+    };
+  }>(
+    '/me/battle/act',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['action'],
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: ['accept', 'cancel', 'weapon', 'strike', 'flee'] },
+            weapon: { type: 'string', minLength: 1, maxLength: 40 },
+            dice: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 2,
+              items: { type: 'integer', minimum: 1, maximum: 6 },
+            },
+            step: { type: 'integer', minimum: 0 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const battle = await openBattleOf(db, row.tribute.id);
+      if (!battle) return reply.code(409).send({ error: 'no_battle' });
+      const { action, weapon, dice, step } = request.body;
+      let input: BattleAction;
+      if (action === 'weapon') {
+        if (!weapon) return reply.code(400).send({ error: 'bad_request' });
+        input = { kind: 'weapon', weapon };
+      } else if (action === 'strike' || action === 'flee') {
+        if (!dice || !validDice(dice) || step === undefined)
+          return reply.code(400).send({ error: 'bad_dice' });
+        input = { kind: action, dice, step };
+      } else {
+        input = { kind: action };
       }
-    });
-    hub.gameChanged(game.id);
-    return { leftAt: bar?.name ?? null, slot: slotOf(request.body.item) };
-  });
+      const side = battle.attackerId === row.tribute.id ? 'attacker' : 'defender';
+      const result = await act(db, battle.id, side, input);
+      if (typeof result === 'string') return reply.code(409).send({ error: result });
+      hub.gameChanged(row.game.id);
+      return reply.code(204).send();
+    },
+  );
 };

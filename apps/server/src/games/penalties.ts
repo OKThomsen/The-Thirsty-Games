@@ -61,7 +61,9 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
 
 export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLogger) {
   const timer = setInterval(() => {
-    applyPenalties(db, hub).catch((error: unknown) => log.error(error, 'Applying penalties failed'));
+    applyPenalties(db, hub).catch((error: unknown) =>
+      log.error(error, 'Applying penalties failed'),
+    );
   }, PENALTY_CHECK_MS);
   return () => clearInterval(timer);
 }
@@ -70,11 +72,18 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
  * A grace period: tributes aren't hurt by `key` until its interval has passed (a new, smaller
  * zone or a new hazard gives everyone time to get out).
  */
-export async function startGrace(db: Database, gameId: number, key: 'zone' | number, at = new Date()) {
+export async function startGrace(
+  db: Database,
+  gameId: number,
+  key: 'zone' | number,
+  at = new Date(),
+) {
   const name = key === 'zone' ? 'zone' : hazardKey(key);
   await db
     .update(tributes)
-    .set({ penaltyLog: sql`${tributes.penaltyLog} || jsonb_build_object(${name}::text, ${at.toISOString()}::text)` })
+    .set({
+      penaltyLog: sql`${tributes.penaltyLog} || jsonb_build_object(${name}::text, ${at.toISOString()}::text)`,
+    })
     .where(eq(tributes.gameId, gameId));
 }
 
@@ -84,12 +93,20 @@ type Game = typeof games.$inferSelect;
  * Moves an announced zone shrink along: news when it starts closing in, and when it's done the
  * target becomes the zone. Returns the game as it is afterwards.
  */
-export async function advanceZone(db: Database, hub: LiveHub, game: Game, now = new Date()): Promise<Game> {
+export async function advanceZone(
+  db: Database,
+  hub: LiveHub,
+  game: Game,
+  now = new Date(),
+): Promise<Game> {
   const shrink = game.zoneShrink;
   if (!shrink) return game;
   const t = now.getTime();
   if (t >= Date.parse(shrink.endsAt)) {
-    await db.update(games).set({ zone: shrink.target, zoneShrink: null }).where(eq(games.id, game.id));
+    await db
+      .update(games)
+      .set({ zone: shrink.target, zoneShrink: null })
+      .where(eq(games.id, game.id));
     await db.insert(gameEvents).values({
       gameId: game.id,
       kind: 'zone',

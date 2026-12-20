@@ -29,7 +29,10 @@ export function zoneAt(zone: Circle, shrink: ZoneShrink | null, now: number): Ci
   const t = (now - start) / (end - start);
   const lerp = (a: number, b: number) => a + (b - a) * t;
   return {
-    center: { lat: lerp(zone.center.lat, shrink.target.center.lat), lng: lerp(zone.center.lng, shrink.target.center.lng) },
+    center: {
+      lat: lerp(zone.center.lat, shrink.target.center.lat),
+      lng: lerp(zone.center.lng, shrink.target.center.lng),
+    },
     radiusM: lerp(zone.radiusM, shrink.target.radiusM),
   };
 }

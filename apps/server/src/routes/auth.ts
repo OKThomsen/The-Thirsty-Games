@@ -40,7 +40,12 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
   app,
   { db, hub, secureCookies },
 ) => {
-  const cookieOptions = { path: '/', httpOnly: true, sameSite: 'lax', secure: secureCookies } as const;
+  const cookieOptions = {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: secureCookies,
+  } as const;
   const maxAge = SESSION_DAYS * 24 * 60 * 60;
   const failures = new FailedLogins();
 
@@ -68,7 +73,10 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
         .where(eq(sql`lower(${users.username})`, username.trim().toLowerCase()));
       const valid = await verifyPassword(password, user?.passwordHash ?? (await dummyHash));
       if (!user || !valid) return wrong();
-      reply.setCookie(USER_COOKIE, await createUserSession(db, user.id), { ...cookieOptions, maxAge });
+      reply.setCookie(USER_COOKIE, await createUserSession(db, user.id), {
+        ...cookieOptions,
+        maxAge,
+      });
       return { role: 'player' };
     },
   );
@@ -106,7 +114,10 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
         .insert(users)
         .values({ username, displayName, passwordHash: await hashPassword(request.body.password) })
         .returning({ id: users.id });
-      reply.setCookie(USER_COOKIE, await createUserSession(db, user!.id), { ...cookieOptions, maxAge });
+      reply.setCookie(USER_COOKIE, await createUserSession(db, user!.id), {
+        ...cookieOptions,
+        maxAge,
+      });
       // The gamemaster's list of accounts waiting for approval.
       hub.gamesChanged();
       return reply.code(201).send({ role: 'player' });

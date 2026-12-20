@@ -54,7 +54,10 @@ export async function buildApp({
     const index = readFileSync(join(webDist, 'index.html'), 'utf8');
     app.setNotFoundHandler((request, reply) => {
       if (request.method === 'GET' && !request.url.startsWith('/api/')) {
-        return reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(index);
+        return reply
+          .type('text/html; charset=utf-8')
+          .header('cache-control', 'no-cache')
+          .send(index);
       }
       return reply.code(404).send({ error: 'not_found' });
     });

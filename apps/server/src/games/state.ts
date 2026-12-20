@@ -2,6 +2,7 @@ import type { Hazard } from '@thirsty/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { battlesOf } from './battles.js';
 
 export interface TributePosition {
   lat: number;
@@ -20,8 +21,18 @@ export function eventOut({ gameId: _, createdAt, ...rest }: EventRow) {
 }
 
 export async function hazardsOf(db: Database, gameId: number): Promise<Hazard[]> {
-  const rows = await db.select().from(gameHazards).where(eq(gameHazards.gameId, gameId)).orderBy(asc(gameHazards.id));
-  return rows.map(({ id, name, area, damage, intervalMin }) => ({ id, name, area, damage, intervalMin }));
+  const rows = await db
+    .select()
+    .from(gameHazards)
+    .where(eq(gameHazards.gameId, gameId))
+    .orderBy(asc(gameHazards.id));
+  return rows.map(({ id, name, area, damage, intervalMin }) => ({
+    id,
+    name,
+    area,
+    damage,
+    intervalMin,
+  }));
 }
 
 /** A game as the gamemaster (and /live) sees it: everything, positions and private news included. */
@@ -73,6 +84,7 @@ export async function gameState(db: Database, gameId: number) {
     })),
     latestFallen: await latestFallen(db, gameId),
     news: news.map(eventOut),
+    battles: await battlesOf(db, gameId),
   };
 }
 
