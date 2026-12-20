@@ -922,3 +922,37 @@ label.test-bar {
   border-radius: 8px;
   margin: 0;
 }
+
+/* Gamemaster editors */
+.editor-panel {
+  margin-top: 0.4rem;
+  padding: 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--gold);
+  background: var(--bg);
+}
+.editor-panel label {
+  margin: 0 !important;
+}
+.editor-panel input[type='number'] {
+  width: 5rem;
+}
+.tile-wrap {
+  position: relative;
+}
+.tile-wrap .tile {
+  width: 100%;
+}
+.tile-remove {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  background: var(--blood);
+  border-color: var(--blood);
+  color: white;
+}

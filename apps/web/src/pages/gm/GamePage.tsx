@@ -18,6 +18,7 @@ import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone'
 import { News } from '../../components/News';
 import { useServerConfig } from '../../config';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
+import { BarStockTool, TributeEditor } from './TributeEditor';
 import { HpBar } from '../../components/HpBar';
 import { errorText, itemIcon, itemName, timeAgo } from '../../format';
 import type { GameState, UserAccount } from '../../types';
@@ -55,6 +56,7 @@ export function GamePage() {
   const [newZone, setNewZone] = useState<ZoneCircle | null>(null);
   const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
   const [confirmKill, setConfirmKill] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const [hazard, setHazard] = useState<HazardDraft | null>(null);
   const config = useServerConfig();
   const [moveTributes, setMoveTributes] = useState(false);
@@ -162,6 +164,8 @@ export function GamePage() {
             />
           </>
         )}
+        {/* Full control: bars can be stocked before, during and after a game. */}
+        <BarStockTool state={state} act={action.mutate} />
 
         {state.status === 'running' && (
           <details className="tool">
@@ -333,14 +337,13 @@ export function GamePage() {
                           ☠ Eliminate…
                         </button>
                       )
-                    ) : (
-                      <button
-                        className="ghost small"
-                        onClick={() => action.mutate({ path: `/tributes/${t.id}/revive` })}
-                      >
-                        Revive
-                      </button>
-                    ))}
+                    ) : null)}
+                  <button
+                    className={`small ${editing === t.id ? 'primary' : 'ghost'}`}
+                    onClick={() => setEditing(editing === t.id ? null : t.id)}
+                  >
+                    {t.alive ? '✎ Edit' : '💚 Revive / edit'}
+                  </button>
                 </span>
               </div>
               <HpBar hp={t.hp} maxHp={t.maxHp} />
@@ -354,6 +357,14 @@ export function GamePage() {
                   ? `seen ${timeAgo(t.position.seenAt)} via ${t.position.source}${t.position.battery !== null ? ` · 🔋${t.position.battery}%` : ''}`
                   : 'no position yet'}
               </div>
+              {editing === t.id && (
+                <TributeEditor
+                  key={`${t.id}-${t.hp}-${t.alive}-${t.items.join()}`}
+                  tribute={t}
+                  act={action.mutate}
+                  onClose={() => setEditing(null)}
+                />
+              )}
             </li>
           ))}
           {state.tributes.length === 0 && <li className="muted">No tributes yet.</li>}

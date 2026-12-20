@@ -27,7 +27,7 @@ export type GameStatus = 'setup' | 'running' | 'finished';
  */
 export interface GameEvent {
   id: number;
-  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage';
+  kind: 'fallen' | 'airdrop' | 'sponsor' | 'hazard' | 'zone' | 'damage' | 'gamemaker';
   tributeId: number | null;
   message: string | null;
   fallen: string[];

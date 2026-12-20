@@ -42,7 +42,8 @@ function SlotRow({
 }) {
   return (
     <div className="tiles">
-      {Array.from({ length: size }, (_, i) => (
+      {/* A gamemaster can give more than fits: show every item, and the empty slots left. */}
+      {Array.from({ length: Math.max(size, items.length) }, (_, i) => (
         <ItemTile
           key={i}
           itemKey={items[i] ?? null}
