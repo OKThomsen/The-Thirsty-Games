@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, ne } from 'drizzle-orm';
+import type { Hazard } from '@thirsty/core';
+import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
-import { gameEvents, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
 
 export interface TributePosition {
   lat: number;
@@ -11,7 +12,19 @@ export interface TributePosition {
   seenAt: string;
 }
 
-/** A game as the gamemaster (and /live) sees it: everything, positions included. */
+type EventRow = typeof gameEvents.$inferSelect;
+
+/** An event as the API sends it. */
+export function eventOut({ gameId: _, createdAt, ...rest }: EventRow) {
+  return { ...rest, createdAt: createdAt.toISOString() };
+}
+
+export async function hazardsOf(db: Database, gameId: number): Promise<Hazard[]> {
+  const rows = await db.select().from(gameHazards).where(eq(gameHazards.gameId, gameId)).orderBy(asc(gameHazards.id));
+  return rows.map(({ id, name, area, damage, intervalMin }) => ({ id, name, area, damage, intervalMin }));
+}
+
+/** A game as the gamemaster (and /live) sees it: everything, positions and private news included. */
 export async function gameState(db: Database, gameId: number) {
   const [game] = await db.select().from(games).where(eq(games.id, gameId));
   if (!game) return null;
@@ -26,6 +39,12 @@ export async function gameState(db: Database, gameId: number) {
     .innerJoin(users, eq(users.id, tributes.userId))
     .where(eq(tributes.gameId, gameId))
     .orderBy(asc(users.displayName));
+  const news = await db
+    .select()
+    .from(gameEvents)
+    .where(and(eq(gameEvents.gameId, gameId), ne(gameEvents.kind, 'fallen')))
+    .orderBy(desc(gameEvents.id))
+    .limit(50);
   return {
     id: game.id,
     name: game.name,
@@ -35,6 +54,7 @@ export async function gameState(db: Database, gameId: number) {
     startedAt: game.startedAt,
     finishedAt: game.finishedAt,
     hotspots: hotspots.map(({ gameId: _, ...h }) => h),
+    hazards: await hazardsOf(db, gameId),
     tributes: rows.map(({ tribute: t, name, username }) => ({
       id: t.id,
       userId: t.userId,
@@ -46,27 +66,44 @@ export async function gameState(db: Database, gameId: number) {
       diedAt: t.diedAt,
       deathAnnounced: t.deathAnnouncedAt !== null,
       items: t.items,
+      pendingItem: t.pendingItem,
       hasTracking: t.trackingTokenHash !== null,
       position: positionOf(t),
     })),
-    latestEvent: await latestEvent(db, gameId),
+    latestFallen: await latestFallen(db, gameId),
+    news: news.map(eventOut),
   };
 }
 
-/** The newest announcement, which phones and /live play if they haven't yet. */
-export async function latestEvent(db: Database, gameId: number) {
+export type GameState = NonNullable<Awaited<ReturnType<typeof gameState>>>;
+
+/** The newest "fallen" announcement, which phones and /live play if they haven't yet. */
+export async function latestFallen(db: Database, gameId: number) {
   const [event] = await db
     .select()
     .from(gameEvents)
-    .where(eq(gameEvents.gameId, gameId))
+    .where(and(eq(gameEvents.gameId, gameId), eq(gameEvents.kind, 'fallen')))
     .orderBy(desc(gameEvents.id))
     .limit(1);
-  if (!event) return null;
-  const { gameId: _, createdAt, ...rest } = event;
-  return { ...rest, createdAt: createdAt.toISOString() };
+  return event ? eventOut(event) : null;
 }
 
-export type GameState = NonNullable<Awaited<ReturnType<typeof gameState>>>;
+/** News one tribute may see: everyone's, and their own private ones. */
+export async function newsFor(db: Database, gameId: number, tributeId: number) {
+  const rows = await db
+    .select()
+    .from(gameEvents)
+    .where(
+      and(
+        eq(gameEvents.gameId, gameId),
+        ne(gameEvents.kind, 'fallen'),
+        or(isNull(gameEvents.tributeId), eq(gameEvents.tributeId, tributeId)),
+      ),
+    )
+    .orderBy(desc(gameEvents.id))
+    .limit(30);
+  return rows.map(eventOut);
+}
 
 export function positionOf(t: typeof tributes.$inferSelect): TributePosition | null {
   if (t.lastLat === null || t.lastLng === null || !t.lastSeenAt || !t.lastSource) return null;

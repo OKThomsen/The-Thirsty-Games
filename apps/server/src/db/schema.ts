@@ -6,12 +6,13 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { Circle, Hotspot, LatLng } from '@thirsty/core';
+import type { Circle, Hotspot, LatLng, PenaltyLog } from '@thirsty/core';
 
 /** Gamemasters. Created only with the CLI (src/cli/gm.ts); never through the API. */
 export const gamemasters = pgTable('gamemasters', {
@@ -98,6 +99,8 @@ export const gameHotspots = pgTable(
     lng: doublePrecision('lng').notNull(),
     radiusM: integer('radius_m').notNull(),
     supplies: integer('supplies').notNull().default(3),
+    /** Goes up with every airdrop; a tribute may search the bar once per wave. */
+    wave: integer('wave').notNull().default(0),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -129,13 +132,21 @@ export const tributes = pgTable(
     lastBattery: integer('last_battery'),
     lastSource: text('last_source', { enum: ['browser', 'owntracks'] }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    /** A weapon found with both hands full, waiting for the player to swap it in or leave it. */
+    pendingItem: text('pending_item'),
+    /** When the zone and each hazard last hurt this tribute. */
+    penaltyLog: jsonb('penalty_log').$type<PenaltyLog>().notNull().default({}),
   },
   (t) => [uniqueIndex('tributes_game_user').on(t.gameId, t.userId)],
 );
 
+export const EVENT_KINDS = ['fallen', 'airdrop', 'sponsor', 'hazard', 'zone', 'damage'] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
 /**
- * Something the gamemaster plays on every phone and on /live. For now only "the fallen": the
- * tributes who died since the last announcement, shown one by one, then how many remain.
+ * News in a game. "fallen" is the full-screen announcement on every phone and on /live (who died
+ * since the last one, then how many remain); the rest are news lines, to everyone or (with
+ * tributeId) to one tribute.
  */
 export const gameEvents = pgTable(
   'game_events',
@@ -144,12 +155,50 @@ export const gameEvents = pgTable(
     gameId: integer('game_id')
       .notNull()
       .references(() => games.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['fallen'] }).notNull(),
+    kind: text('kind', { enum: EVENT_KINDS }).notNull(),
+    /** Only this tribute sees it (sponsor gifts, damage). Null: everyone in the game. */
+    tributeId: integer('tribute_id').references(() => tributes.id, { onDelete: 'cascade' }),
+    /** The news line, for everything but "fallen". */
+    message: text('message'),
     /** Display names of the fallen, in order of death. */
-    fallen: jsonb('fallen').$type<string[]>().notNull(),
-    remaining: integer('remaining').notNull(),
-    total: integer('total').notNull(),
+    fallen: jsonb('fallen').$type<string[]>().notNull().default([]),
+    remaining: integer('remaining'),
+    total: integer('total'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_events_game').on(t.gameId)],
+);
+
+/** A danger zone the gamemaster places: hurts tributes inside it every `intervalMin` minutes. */
+export const gameHazards = pgTable(
+  'game_hazards',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    area: jsonb('area').$type<Circle>().notNull(),
+    damage: integer('damage').notNull(),
+    intervalMin: integer('interval_min').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('game_hazards_game').on(t.gameId)],
+);
+
+/** Which bar a tribute has searched in which airdrop wave: one search per bar per wave. */
+export const gameSearches = pgTable(
+  'game_searches',
+  {
+    tributeId: integer('tribute_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    hotspotId: integer('hotspot_id')
+      .notNull()
+      .references(() => gameHotspots.id, { onDelete: 'cascade' }),
+    wave: integer('wave').notNull(),
+    item: text('item').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tributeId, t.hotspotId, t.wave] })],
 );

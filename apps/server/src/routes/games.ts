@@ -1,9 +1,21 @@
-import { circleWithin, MIN_ZONE_RADIUS_M, STARTING_HP, type Circle } from '@thirsty/core';
+import {
+  circleWithin,
+  DEFAULT_WEAPON,
+  distanceM,
+  giveItem,
+  itemByKey,
+  ITEMS,
+  MIN_ZONE_RADIUS_M,
+  STARTING_HP,
+  ZONE_INTERVAL_MIN,
+  type Circle,
+} from '@thirsty/core';
 import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { arenas, gameEvents, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { arenas, gameEvents, gameHazards, gameHotspots, games, tributes, users } from '../db/schema.js';
+import { startGrace } from '../games/penalties.js';
 import { gameState, liveGameId } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { circleSchema, idParams } from './schemas.js';
@@ -143,7 +155,7 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
 
   /** setup → running → finished. */
   const transition = (from: 'setup' | 'running', to: 'running' | 'finished') =>
-    async (request: { params: { id: number } }, reply: import('fastify').FastifyReply) => {
+    async (request: { params: { id: number } }, reply: FastifyReply) => {
       const now = new Date();
       const [row] = await db
         .update(games)
@@ -151,6 +163,8 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
         .where(and(eq(games.id, request.params.id), eq(games.status, from)))
         .returning({ id: games.id });
       if (!row) return reply.code(409).send({ error: `not_${from}` });
+      // Time to get from the cornucopia into the zone before being outside hurts.
+      if (to === 'running') await startGrace(db, row.id, 'zone', now);
       hub.gameChanged(row.id);
       hub.gamesChanged();
       return reply.code(204).send();
@@ -258,8 +272,201 @@ export const gameRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
       if (zone.radiusM < MIN_ZONE_RADIUS_M) return reply.code(400).send({ error: 'zone_too_small' });
       if (!circleWithin(zone, game.zone)) return reply.code(400).send({ error: 'zone_not_inside' });
       await db.update(games).set({ zone }).where(eq(games.id, game.id));
+      // Everyone gets one interval to get inside before it hurts.
+      await startGrace(db, game.id, 'zone');
+      await db.insert(gameEvents).values({
+        gameId: game.id,
+        kind: 'zone',
+        message: `The arena is shrinking! The new zone is ${Math.round(zone.radiusM)} m across from its centre. Get inside within ${ZONE_INTERVAL_MIN} minutes.`,
+      });
       hub.gameChanged(game.id);
       return reply.code(204).send();
     },
   );
+
+  /** Restocks bars: adds supplies and starts a new wave, so every tribute may search them again. */
+  app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; supplies: number } }>(
+    '/games/:id/airdrop',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['hotspotIds', 'supplies'],
+          additionalProperties: false,
+          properties: {
+            hotspotIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'integer', minimum: 1 } },
+            supplies: { type: 'integer', minimum: 1, maximum: 50 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const restocked = await db
+        .update(gameHotspots)
+        .set({
+          supplies: sql`${gameHotspots.supplies} + ${request.body.supplies}`,
+          wave: sql`${gameHotspots.wave} + 1`,
+        })
+        .where(and(eq(gameHotspots.gameId, gameId), inArray(gameHotspots.id, request.body.hotspotIds)))
+        .returning({ name: gameHotspots.name });
+      if (restocked.length === 0) return reply.code(404).send({ error: 'not_found' });
+      const names = restocked.map((h) => h.name).sort();
+      await db.insert(gameEvents).values({
+        gameId,
+        kind: 'airdrop',
+        message: `📦 Airdrop! Fresh supplies at ${listOf(names)}.`,
+      });
+      hub.gameChanged(gameId);
+      return reply.code(204).send();
+    },
+  );
+
+  /** A sponsor's gift to one tribute, with an optional note. Only that tribute hears of it. */
+  app.post<{ Params: { id: number }; Body: { tributeId: number; item: string; message?: string } }>(
+    '/games/:id/sponsor',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['tributeId', 'item'],
+          additionalProperties: false,
+          properties: {
+            tributeId: { type: 'integer', minimum: 1 },
+            item: { type: 'string', enum: ITEMS.filter((i) => i.key !== DEFAULT_WEAPON).map((i) => i.key) },
+            message: { type: 'string', maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const [tribute] = await db
+        .select()
+        .from(tributes)
+        .where(and(eq(tributes.id, request.body.tributeId), eq(tributes.gameId, gameId)));
+      if (!tribute) return reply.code(404).send({ error: 'not_found' });
+      if (!tribute.alive) return reply.code(409).send({ error: 'dead' });
+      const given = giveItem(tribute.items, request.body.item);
+      if (given.pending && tribute.pendingItem) return reply.code(409).send({ error: 'pending_item' });
+      const note = request.body.message?.trim();
+      await db.transaction(async (tx) => {
+        await tx
+          .update(tributes)
+          .set({ items: given.items, pendingItem: given.pending ?? tribute.pendingItem })
+          .where(eq(tributes.id, tribute.id));
+        await tx.insert(gameEvents).values({
+          gameId,
+          tributeId: tribute.id,
+          kind: 'sponsor',
+          message: `🪂 A sponsor sent you: ${itemByKey(request.body.item)!.name}.${note ? ` “${note}”` : ''}`,
+        });
+      });
+      hub.gameChanged(gameId);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Places a hazard. Tributes inside get one interval to escape before it first hurts. */
+  app.post<{
+    Params: { id: number };
+    Body: { name: string; area: Circle; damage: number; intervalMin: number };
+  }>(
+    '/games/:id/hazards',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['name', 'area', 'damage', 'intervalMin'],
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 60 },
+            area: circleSchema,
+            damage: { type: 'integer', minimum: 1, maximum: 10 },
+            intervalMin: { type: 'integer', minimum: 1, maximum: 60 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const { name, area, damage, intervalMin } = request.body;
+      const [hazard] = await db
+        .insert(gameHazards)
+        .values({ gameId, name: name.trim(), area, damage, intervalMin })
+        .returning();
+      await startGrace(db, gameId, hazard!.id);
+      const near = await nearestBar(gameId, area);
+      await db.insert(gameEvents).values({
+        gameId,
+        kind: 'hazard',
+        message: `☣ ${hazard!.name}${near ? ` near ${near}` : ''}! It costs ${damage} HP every ${intervalMin} min inside it.`,
+      });
+      hub.gameChanged(gameId);
+      return reply.code(201).send({ id: hazard!.id });
+    },
+  );
+
+  app.delete<{ Params: { id: number; hazardId: number } }>(
+    '/games/:id/hazards/:hazardId',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'hazardId'],
+          properties: { id: { type: 'integer', minimum: 1 }, hazardId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const [hazard] = await db
+        .delete(gameHazards)
+        .where(and(eq(gameHazards.id, request.params.hazardId), eq(gameHazards.gameId, gameId)))
+        .returning();
+      if (!hazard) return reply.code(404).send({ error: 'not_found' });
+      await db.insert(gameEvents).values({ gameId, kind: 'hazard', message: `The ${hazard.name} has cleared.` });
+      hub.gameChanged(gameId);
+      return reply.code(204).send();
+    },
+  );
+
+  /** The game if it's running; otherwise replies 404/409 and returns null. */
+  async function runningGame(gameId: number, reply: FastifyReply) {
+    const [game] = await db.select().from(games).where(eq(games.id, gameId));
+    if (!game) {
+      void reply.code(404).send({ error: 'not_found' });
+      return null;
+    }
+    if (game.status !== 'running') {
+      void reply.code(409).send({ error: 'not_running' });
+      return null;
+    }
+    return game;
+  }
+
+  /** The bar closest to an area's centre, if one is within 150 m: "near <bar>" in news. */
+  async function nearestBar(gameId: number, area: Circle): Promise<string | null> {
+    const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
+    let best: { name: string; d: number } | null = null;
+    for (const bar of bars) {
+      const d = distanceM(area.center, bar);
+      if (d <= 150 && (!best || d < best.d)) best = { name: bar.name, d };
+    }
+    return best?.name ?? null;
+  }
 };
+
+/** "A", "A and B", "A, B and C". */
+function listOf(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
