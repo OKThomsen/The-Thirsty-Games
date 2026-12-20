@@ -7,10 +7,9 @@ import { Circle, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents 
 import type { Position } from '../types';
 import { timeAgo } from '../format';
 
-/** Dark map tiles (CARTO, from OpenStreetMap data). */
-const TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+/** OpenStreetMap's own tiles: free, no API key. Darkened with CSS (.map .leaflet-tile-pane). */
+const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 export function BaseMap({
   children,
@@ -25,7 +24,7 @@ export function BaseMap({
 }) {
   return (
     <MapContainer center={center} zoom={zoom} className={className} zoomControl>
-      <TileLayer url={TILES} attribution={ATTRIBUTION} subdomains="abcd" maxZoom={20} />
+      <TileLayer url={TILES} attribution={ATTRIBUTION} maxZoom={19} />
       {children}
     </MapContainer>
   );

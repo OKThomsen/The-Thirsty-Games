@@ -20,6 +20,14 @@ docker compose exec app node apps/server/dist/cli/gm.js create <username>
 
 Players sign up at `/signup`; approve them under **Players** on `/gm`.
 
+Dummy data for trying things out (players, a demo arena and a running demo game; the dummy
+password is in `apps/server/src/cli/seed.ts`):
+
+```sh
+docker compose exec app node apps/server/dist/cli/seed.js          # add
+docker compose exec app node apps/server/dist/cli/seed.js remove   # take it out again
+```
+
 | Page | Who | What |
 |---|---|---|
 | `/` | players | Their game: map, own position, HP, gear |
