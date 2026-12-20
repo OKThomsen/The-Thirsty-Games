@@ -17,7 +17,7 @@ import { BaseMap, FitZone, icons, MapClick, placeColor, Zone } from '../../compo
 import type { Arena } from '../../types';
 import { ItemListEditor } from './TributeEditor';
 
-type Tool = 'bar' | 'poi' | 'zone' | 'cornucopia';
+type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia';
 type Draft = ArenaLayout & { name: string };
 
 const blank: Draft = {
@@ -33,6 +33,7 @@ const toLatLng = (event: L.LeafletEvent): LatLng => {
 };
 
 const TOOL_LABEL: Record<Tool, string> = {
+  select: '✋ Select',
   bar: '🍺 Add bars',
   poi: '📸 Add points of interest',
   zone: '⭕ Zone centre',
@@ -40,6 +41,8 @@ const TOOL_LABEL: Record<Tool, string> = {
 };
 
 const TOOL_HELP: Record<Tool, string> = {
+  select:
+    'Move around the map without adding anything. Drag pins to move them; click a bar or point of interest to edit it.',
   bar: 'Click the map to add a bar. Drag pins to move them.',
   poi: 'Click the map to add a point of interest: players take a photo there to unlock its items.',
   zone: 'Click the map to move the centre of the play zone.',
@@ -57,7 +60,7 @@ export function ArenaEditorPage() {
     enabled: id !== undefined,
   });
   const [draft, setDraft] = useState<Draft | null>(id === undefined ? blank : null);
-  const [tool, setTool] = useState<Tool>('bar');
+  const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** The bar whose loot is open in the list. */
@@ -99,7 +102,22 @@ export function ArenaEditorPage() {
   const updateBar = (index: number, change: Partial<Draft['hotspots'][number]>) =>
     update({ hotspots: draft.hotspots.map((h, i) => (i === index ? { ...h, ...change } : h)) });
 
+  /** Opens a place's settings in the list and scrolls to it. */
+  const select = (index: number) => {
+    setLootOf(index);
+    // After the panel has opened.
+    setTimeout(
+      () =>
+        document
+          .getElementById(`place-${index}`)
+          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      0,
+    );
+  };
+
   const onMapClick = (point: LatLng) => {
+    // The hand: clicking the map itself does nothing.
+    if (tool === 'select') return;
     if (tool === 'bar' || tool === 'poi') {
       const same = draft.hotspots.filter((h) => (h.kind ?? 'bar') === tool).length;
       update({
@@ -137,7 +155,7 @@ export function ArenaEditorPage() {
           onChange={(e) => update({ name: e.target.value })}
         />
         <div className="tools">
-          {(['bar', 'poi', 'zone', 'cornucopia'] as const).map((t) => (
+          {(['select', 'bar', 'poi', 'zone', 'cornucopia'] as const).map((t) => (
             <button key={t} className={tool === t ? 'primary' : ''} onClick={() => setTool(t)}>
               {TOOL_LABEL[t]}
             </button>
@@ -165,7 +183,7 @@ export function ArenaEditorPage() {
         </p>
         <ul className="bar-list">
           {draft.hotspots.map((h, i) => (
-            <li key={i}>
+            <li key={i} id={`place-${i}`} className={lootOf === i ? 'selected' : ''}>
               <input
                 value={h.name}
                 title={h.kind === 'poi' ? 'Point of interest' : 'Bar'}
@@ -246,40 +264,53 @@ export function ArenaEditorPage() {
         {save.isError && <p className="error">Saving failed. Check that every bar has a name.</p>}
         <p className="muted small">Editing an arena doesn't change games already made from it.</p>
       </aside>
-      <BaseMap className="map editor-map">
-        <FitZone zone={id === undefined ? undefined : draft.zone} />
-        <MapClick onClick={onMapClick} />
-        <Zone zone={draft.zone} />
-        <Marker
-          position={draft.cornucopia}
-          icon={icons.cornucopia}
-          draggable
-          eventHandlers={{ dragend: (e) => update({ cornucopia: toLatLng(e) }) }}
-        >
-          <Tooltip direction="top" offset={[0, -14]}>
-            Cornucopia
-          </Tooltip>
-        </Marker>
-        {draft.hotspots.map((h, i) => (
-          <span key={i}>
-            <Circle
-              center={h.position}
-              radius={h.radiusM}
-              pathOptions={{ color: placeColor(h.kind), weight: 1, fillOpacity: 0.12 }}
-            />
-            <Marker
-              position={h.position}
-              icon={h.kind === 'poi' ? icons.poi : icons.bar}
-              draggable
-              eventHandlers={{ dragend: (e) => updateBar(i, { position: toLatLng(e) }) }}
-            >
-              <Tooltip direction="top" offset={[0, -12]} permanent>
-                {h.name}
-              </Tooltip>
-            </Marker>
-          </span>
-        ))}
-      </BaseMap>
+      <div className={`editor-map-wrap ${tool === 'select' ? '' : 'adding'}`}>
+        <BaseMap className="map editor-map">
+          <FitZone zone={id === undefined ? undefined : draft.zone} />
+          <MapClick onClick={onMapClick} />
+          <Zone zone={draft.zone} />
+          <Marker
+            position={draft.cornucopia}
+            icon={icons.cornucopia}
+            draggable
+            eventHandlers={{ dragend: (e) => update({ cornucopia: toLatLng(e) }) }}
+          >
+            <Tooltip direction="top" offset={[0, -14]}>
+              Cornucopia
+            </Tooltip>
+          </Marker>
+          {draft.hotspots.map((h, i) => (
+            <span key={i}>
+              <Circle
+                center={h.position}
+                radius={h.radiusM}
+                pathOptions={{
+                  color: placeColor(h.kind),
+                  weight: lootOf === i ? 3 : 1,
+                  fillOpacity: lootOf === i ? 0.25 : 0.12,
+                }}
+                eventHandlers={{
+                  // In the other tools a click here adds something, so only the hand selects.
+                  click: () => tool === 'select' && select(i),
+                }}
+              />
+              <Marker
+                position={h.position}
+                icon={h.kind === 'poi' ? icons.poi : icons.bar}
+                draggable
+                eventHandlers={{
+                  click: () => select(i),
+                  dragend: (e) => updateBar(i, { position: toLatLng(e) }),
+                }}
+              >
+                <Tooltip direction="top" offset={[0, -12]} permanent>
+                  {h.name}
+                </Tooltip>
+              </Marker>
+            </span>
+          ))}
+        </BaseMap>
+      </div>
     </main>
   );
 }

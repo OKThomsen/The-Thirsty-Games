@@ -1231,3 +1231,14 @@ table.stats tr.survivor td {
   border-radius: 8px;
   background: var(--panel-2);
 }
+
+/* Arena editor: a crosshair while adding things, the normal hand with ✋ Select. */
+.editor-map-wrap {
+  min-width: 0;
+}
+.editor-map-wrap.adding .leaflet-container {
+  cursor: crosshair;
+}
+.bar-list li.selected > input:first-child {
+  border-color: var(--gold);
+}
