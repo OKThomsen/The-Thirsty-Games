@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { ODENSE } from './geo.js';
+import { giveItem, LOOT_TABLE, rollLoot, withoutItem } from './loot.js';
+import { duePenalties, ZONE_INTERVAL_MIN } from './penalties.js';
+
+describe('loot', () => {
+  it('maps the whole random range onto the table', () => {
+    expect(rollLoot(() => 0)).toBe(LOOT_TABLE[0]!.key);
+    expect(rollLoot(() => 0.999999)).toBe(LOOT_TABLE[LOOT_TABLE.length - 1]!.key);
+  });
+
+  it('holds back a weapon when both hands are full', () => {
+    expect(giveItem(['knife'], 'bow')).toEqual({ items: ['knife', 'bow'], pending: null });
+    expect(giveItem(['knife', 'axe', 'bread'], 'bow')).toEqual({ items: ['knife', 'axe', 'bread'], pending: 'bow' });
+    expect(giveItem(['knife', 'axe'], 'medkit').pending).toBeNull();
+  });
+
+  it('removes one copy of an item', () => {
+    expect(withoutItem(['bread', 'knife', 'bread'], 'bread')).toEqual(['knife', 'bread']);
+    expect(withoutItem(['knife'], 'bow')).toBeNull();
+  });
+});
+
+describe('penalties', () => {
+  const zone = { center: ODENSE, radiusM: 500 };
+  const now = new Date('2026-12-20T20:00:00Z');
+  const outside = { lat: ODENSE.lat + 0.01, lng: ODENSE.lng, seenAt: now };
+  const inside = { ...ODENSE, seenAt: now };
+  const fog = { id: 7, name: 'Poison fog', area: { center: ODENSE, radiusM: 50 }, damage: 2, intervalMin: 3 };
+
+  it('hurts tributes outside the zone, once per interval', () => {
+    expect(duePenalties(outside, zone, [], {}, now)).toEqual([{ key: 'zone', label: 'Outside the arena', damage: 1 }]);
+    const recently = new Date(now.getTime() - (ZONE_INTERVAL_MIN - 1) * 60_000).toISOString();
+    expect(duePenalties(outside, zone, [], { zone: recently }, now)).toEqual([]);
+  });
+
+  it('hurts tributes inside a hazard', () => {
+    expect(duePenalties(inside, zone, [fog], {}, now).map((p) => p.key)).toEqual(['hazard:7']);
+    const old = new Date(now.getTime() - 3 * 60_000).toISOString();
+    expect(duePenalties(inside, zone, [fog], { 'hazard:7': old }, now)).toHaveLength(1);
+  });
+
+  it('ignores stale positions', () => {
+    const stale = { ...outside, seenAt: new Date(now.getTime() - 11 * 60_000) };
+    expect(duePenalties(stale, zone, [fog], {}, now)).toEqual([]);
+    expect(duePenalties(null, zone, [fog], {}, now)).toEqual([]);
+  });
+});
