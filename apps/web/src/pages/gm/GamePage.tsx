@@ -5,6 +5,7 @@ import { Circle } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
 import { Bars, BaseMap, Cornucopia, FitZone, Hazards, MapClick, TributeMarker, Zone } from '../../components/GameMap';
+import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
 import { News } from '../../components/News';
 import { AirdropTool, HazardTool, SponsorTool, type HazardDraft } from './GameTools';
 import { HpBar } from '../../components/HpBar';
@@ -38,6 +39,9 @@ export function GamePage() {
   const [confirm, setConfirm] = useState<'finish' | 'delete' | null>(null);
   const [confirmKill, setConfirmKill] = useState<number | null>(null);
   const [hazard, setHazard] = useState<HazardDraft | null>(null);
+  const [shrinkDelay, setShrinkDelay] = useState(10);
+  const [shrinkDuration, setShrinkDuration] = useState(10);
+  const liveZone = useLiveZone(game.data?.zone, game.data?.zoneShrink);
 
   const state = game.data;
   if (!state) return <main className="page muted">{game.isError ? 'Game not found.' : 'Loading…'}</main>;
@@ -124,10 +128,22 @@ export function GamePage() {
           </>
         )}
 
-        {state.status !== 'finished' && (
+        {state.status === 'running' && (
           <details className="tool">
             <summary>⭕ Shrink the zone</summary>
-            {newZone === null ? (
+            {state.zoneShrink ? (
+              <>
+                <ZoneCountdown phase={liveZone.phase} />
+                <p className="muted small">
+                  Target: {Math.round(state.zoneShrink.target.radiusM)} m radius (white dashed circle). Players can see it.
+                </p>
+                {liveZone.phase.phase === 'announced' && (
+                  <button className="ghost" onClick={() => action.mutate({ path: '/zone', method: 'DELETE' })}>
+                    Call it off
+                  </button>
+                )}
+              </>
+            ) : newZone === null ? (
               <button
                 onClick={() => {
                   setHazard(null);
@@ -151,19 +167,37 @@ export function GamePage() {
                   />
                 </label>
                 <div className="row">
+                  <label>
+                    Starts closing in (min)
+                    <input type="number" min={0} max={120} value={shrinkDelay} onChange={(e) => setShrinkDelay(Number(e.target.value))} />
+                  </label>
+                  <label>
+                    Closes over (min)
+                    <input type="number" min={0} max={120} value={shrinkDuration} onChange={(e) => setShrinkDuration(Number(e.target.value))} />
+                  </label>
+                </div>
+                <div className="row">
                   <button
                     className="primary"
                     disabled={!zoneValid}
-                    onClick={() => action.mutate({ path: '/zone', body: newZone }, { onSuccess: () => setNewZone(null) })}
+                    onClick={() =>
+                      action.mutate(
+                        { path: '/zone', body: { target: newZone, delayMin: shrinkDelay, durationMin: shrinkDuration } },
+                        { onSuccess: () => setNewZone(null) },
+                      )
+                    }
                   >
-                    Shrink now
+                    Announce shrink
                   </button>
                   <button onClick={() => setNewZone(null)}>Cancel</button>
                 </div>
                 {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
+                <p className="muted small">
+                  Players see the new zone right away. After {shrinkDelay} min it closes in over {shrinkDuration} min. Anyone
+                  outside the closing edge loses 1 HP every 5 min.
+                </p>
               </>
             )}
-            <p className="muted small">Tributes get 5 minutes to get inside before it hurts.</p>
           </details>
         )}
 
@@ -256,7 +290,8 @@ export function GamePage() {
             pathOptions={{ color: '#c58bff', weight: 2, dashArray: '6 6', fillOpacity: 0.15 }}
           />
         )}
-        <Zone zone={state.zone} />
+        <Zone zone={liveZone.current ?? state.zone} />
+        <NextZone shrink={state.zoneShrink} />
         {newZone && (
           <Circle
             center={newZone.center}

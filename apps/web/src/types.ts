@@ -1,4 +1,4 @@
-import type { Circle, Hazard, Hotspot, LatLng } from '@thirsty/core';
+import type { Circle, Hazard, Hotspot, LatLng, ZoneShrink } from '@thirsty/core';
 
 export interface Position {
   lat: number;
@@ -46,7 +46,9 @@ export interface GameState {
   id: number;
   name: string;
   status: GameStatus;
+  /** The zone before the current shrink; see zoneAt for the zone now. */
   zone: Circle;
+  zoneShrink: ZoneShrink | null;
   cornucopia: LatLng;
   startedAt: string | null;
   finishedAt: string | null;
@@ -112,6 +114,7 @@ export interface MyGame {
     name: string;
     status: GameStatus;
     zone: Circle;
+    zoneShrink: ZoneShrink | null;
     cornucopia: LatLng;
     hotspots: GameHotspot[];
     hazards: Hazard[];

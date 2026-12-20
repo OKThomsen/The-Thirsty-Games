@@ -4,8 +4,17 @@ import { Link } from 'react-router';
 import { api } from '../api';
 import { useSession } from '../auth';
 import { FallenOverlay } from '../components/FallenOverlay';
-import { Bars, BaseMap, Cornucopia, FitZone, Hazards, TributeMarker, Zone } from '../components/GameMap';
+import {
+  Bars,
+  BaseMap,
+  Cornucopia,
+  FitZone,
+  Hazards,
+  TributeMarker,
+  Zone,
+} from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
+import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
 import { itemName } from '../format';
 import type { FallenEvent, GameState } from '../types';
@@ -24,7 +33,8 @@ function useEventToPlay(event: FallenEvent | null | undefined) {
     if (event === undefined) return;
     if (shown.current === null) {
       shown.current = event?.id ?? 0;
-      if (event && Date.now() - new Date(event.createdAt).getTime() < REPLAY_RECENT_MS) setPlaying(event);
+      if (event && Date.now() - new Date(event.createdAt).getTime() < REPLAY_RECENT_MS)
+        setPlaying(event);
       return;
     }
     if (event && event.id > shown.current) {
@@ -58,19 +68,25 @@ export function LivePage() {
   });
   const [showPositions, setShowPositions] = useState(true);
   useTick();
-  const { playing, done } = useEventToPlay(live.data === undefined ? undefined : (live.data.game?.latestFallen ?? null));
+  const liveZone = useLiveZone(live.data?.game?.zone, live.data?.game?.zoneShrink);
+  const { playing, done } = useEventToPlay(
+    live.data === undefined ? undefined : (live.data.game?.latestFallen ?? null),
+  );
 
   if (session === undefined) return <main className="center muted">Loading…</main>;
   if (!isGm) {
     return (
       <main className="center">
         <p>Log in as the gamemaster on this screen to show the live view.</p>
-        <Link className="button primary" to="/login">Log in</Link>
+        <Link className="button primary" to="/login">
+          Log in
+        </Link>
       </main>
     );
   }
   const game = live.data?.game;
-  if (!game) return <main className="center muted">{live.isLoading ? 'Loading…' : 'No game yet.'}</main>;
+  if (!game)
+    return <main className="center muted">{live.isLoading ? 'Loading…' : 'No game yet.'}</main>;
 
   const tributes = [...game.tributes].sort(
     (a, b) => Number(b.alive) - Number(a.alive) || b.hp - a.hp || a.name.localeCompare(b.name),
@@ -80,17 +96,24 @@ export function LivePage() {
   return (
     <main className="live">
       {playing && <FallenOverlay event={playing} onDone={done} autoCloseMs={12_000} />}
-      <BaseMap className="map live-map">
-        <FitZone zone={game.zone} />
-        <Zone zone={game.zone} />
-        <Hazards hazards={game.hazards} />
-        <Cornucopia position={game.cornucopia} />
-        <Bars hotspots={game.hotspots} />
-        {showPositions &&
-          game.tributes.map(
-            (t) => t.position && <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />,
-          )}
-      </BaseMap>
+      <div className="live-map-wrap">
+        <ZoneCountdown phase={liveZone.phase} className="live-countdown" />
+        <BaseMap className="map live-map">
+          <FitZone zone={game.zone} />
+          <Zone zone={liveZone.current ?? game.zone} />
+          <NextZone shrink={game.zoneShrink} />
+          <Hazards hazards={game.hazards} />
+          <Cornucopia position={game.cornucopia} />
+          <Bars hotspots={game.hotspots} />
+          {showPositions &&
+            game.tributes.map(
+              (t) =>
+                t.position && (
+                  <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />
+                ),
+            )}
+        </BaseMap>
+      </div>
       <aside className="live-side">
         <h1 className="title">{game.name}</h1>
         <p className="live-count">
@@ -101,10 +124,14 @@ export function LivePage() {
             <li key={t.id} className={t.alive ? '' : 'dead'}>
               <div className="live-name">
                 {t.alive ? t.name : `✖ ${t.name}`}{' '}
-                {!t.alive && !t.deathAnnounced && <span className="tag unannounced">not announced</span>}
+                {!t.alive && !t.deathAnnounced && (
+                  <span className="tag unannounced">not announced</span>
+                )}
               </div>
               <HpBar hp={t.hp} maxHp={t.maxHp} />
-              <div className="live-items">{t.items.length > 0 ? t.items.map(itemName).join(' · ') : 'Fists only'}</div>
+              <div className="live-items">
+                {t.items.length > 0 ? t.items.map(itemName).join(' · ') : 'Fists only'}
+              </div>
             </li>
           ))}
         </ul>
@@ -112,7 +139,10 @@ export function LivePage() {
           <h3>News</h3>
           <News news={publicNews} limit={6} />
         </div>
-        <button className="ghost small live-toggle" onClick={() => setShowPositions(!showPositions)}>
+        <button
+          className="ghost small live-toggle"
+          onClick={() => setShowPositions(!showPositions)}
+        >
           {showPositions ? 'Hide positions' : 'Show positions'}
         </button>
       </aside>

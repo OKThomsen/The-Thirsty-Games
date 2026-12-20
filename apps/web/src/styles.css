@@ -220,3 +220,11 @@ details.tool label { margin: 0.5rem 0; }
 .check-list label { display: flex !important; gap: 0.5rem; align-items: center; margin: 0 !important; }
 .stack { display: grid; gap: 0.4rem; }
 .live-news { margin-top: 1.2rem; }
+
+/* Zone shrink countdown */
+.zone-countdown { padding: 0.5rem 0.9rem; border-radius: 10px; font-weight: 600; text-align: center; background: var(--panel-2); border: 1px solid #fff5; }
+.zone-countdown strong { font-variant-numeric: tabular-nums; font-size: 1.1em; }
+.zone-countdown.shrinking { background: #3b1d1d; border-color: var(--blood); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(200, 55, 45, 0.25); } }
+.live-countdown { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 1000; font-size: 1.5rem; padding: 0.6rem 1.4rem; }
+.live-map-wrap { position: relative; }

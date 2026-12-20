@@ -6,6 +6,7 @@ import { useLogout } from '../auth';
 import { FallenOverlay } from '../components/FallenOverlay';
 import { Bars, BaseMap, Cornucopia, FitZone, Hazards, TributeMarker, Zone } from '../components/GameMap';
 import { HpBar } from '../components/HpBar';
+import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
 import { errorText, itemName, timeAgo } from '../format';
 import type { FallenEvent, GameEvent, MyGame } from '../types';
@@ -89,6 +90,7 @@ export function PlayerPage({ name }: { name: string }) {
   const gpsStatus = useSendPosition(game !== null && game.status !== 'finished');
   const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
   const news = useUnseenNews(game?.id, game?.news ?? []);
+  const liveZone = useLiveZone(game?.zone, game?.zoneShrink);
   const [found, setFound] = useState<string | null>(null);
   const [dropping, setDropping] = useState<string | null>(null);
 
@@ -118,7 +120,9 @@ export function PlayerPage({ name }: { name: string }) {
 
   const running = game.status === 'running';
   const fresh = me.position && Date.now() - new Date(me.position.seenAt).getTime() < 2 * 60 * 1000;
-  const outside = me.position && !insideCircle(me.position, game.zone);
+  const zone = liveZone.current ?? game.zone;
+  const outside = me.position && !insideCircle(me.position, zone);
+  const outsideNext = me.position && game.zoneShrink && !insideCircle(me.position, game.zoneShrink.target);
   const inHazards = me.position ? game.hazards.filter((h) => insideCircle(me.position!, h.area)) : [];
   const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
   const atBar =
@@ -176,13 +180,18 @@ export function PlayerPage({ name }: { name: string }) {
       </header>
       <BaseMap className="map player-map">
         <FitZone zone={game.zone} />
-        <Zone zone={game.zone} />
+        <Zone zone={zone} />
+        <NextZone shrink={game.zoneShrink} />
         <Hazards hazards={game.hazards} />
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         {me.position && <TributeMarker name={name} position={me.position} alive={me.alive} me />}
       </BaseMap>
+      <ZoneCountdown phase={liveZone.phase} />
       {me.alive && outside && <p className="warning">⚠ You are outside the arena and will lose HP. Get back in!</p>}
+      {me.alive && !outside && outsideNext && (
+        <p className="warning hazard">⭕ You are outside the next zone (white dashed circle). Start moving!</p>
+      )}
       {me.alive &&
         inHazards.map((h) => (
           <p key={h.id} className="warning hazard">
