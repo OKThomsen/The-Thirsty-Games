@@ -6,6 +6,7 @@ import {
   gameBattles,
   gameEvents,
   gameHotspots,
+  gamePhotos,
   games,
   gameTrades,
   tributes,
@@ -29,7 +30,8 @@ export interface Highlight {
     | 'zone'
     | 'hazard'
     | 'gamemaker'
-    | 'trade';
+    | 'trade'
+    | 'photo';
   icon: string;
   text: string;
 }
@@ -71,6 +73,14 @@ export async function buildRecap(db: Database, game: Game) {
     )
     .orderBy(asc(gameEvents.id));
 
+  const photos = await db
+    .select()
+    .from(gamePhotos)
+    .where(eq(gamePhotos.gameId, game.id))
+    .orderBy(asc(gamePhotos.createdAt));
+  const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
+  const placeName = (id: number) => bars.find((b) => b.id === id)?.name ?? 'a point of interest';
+
   const recap: Recap = computeRecap({
     startedAt: game.startedAt?.toISOString() ?? null,
     finishedAt: game.finishedAt?.toISOString() ?? null,
@@ -94,6 +104,7 @@ export async function buildRecap(db: Database, game: Game) {
       .filter((e) => e.kind === 'sponsor' && e.tributeId !== null)
       .map((e) => ({ tributeId: e.tributeId! })),
     trades: trades.map((t) => ({ fromId: t.fromId, toId: t.toId })),
+    photos: photos.map((p) => ({ tributeId: p.tributeId })),
   });
 
   const highlights: Highlight[] = [];
@@ -157,6 +168,14 @@ export async function buildRecap(db: Database, game: Game) {
   }
   for (const t of trades)
     add(t.endedAt, 'trade', '🤝', `${name(t.fromId)} and ${name(t.toId)} made a trade.`);
+  for (const p of photos) {
+    add(
+      p.createdAt,
+      'photo',
+      '📸',
+      `${name(p.tributeId)} took a photo at ${placeName(p.hotspotId)}.`,
+    );
+  }
   const winners = recap.winners.map((id) => name(id));
   add(
     game.finishedAt,
@@ -173,7 +192,6 @@ export async function buildRecap(db: Database, game: Game) {
   const [arena] = game.arenaId
     ? await db.select({ name: arenas.name }).from(arenas).where(eq(arenas.id, game.arenaId))
     : [];
-  const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
   return {
     game: {
       id: game.id,
@@ -185,6 +203,7 @@ export async function buildRecap(db: Database, game: Game) {
       cornucopia: game.cornucopia,
       hotspots: bars.map((b) => ({
         id: b.id,
+        kind: b.kind,
         name: b.name,
         lat: b.lat,
         lng: b.lng,
@@ -193,6 +212,12 @@ export async function buildRecap(db: Database, game: Game) {
     },
     ...recap,
     highlights,
+    photos: photos.map((p) => ({
+      id: p.id,
+      tributeId: p.tributeId,
+      place: placeName(p.hotspotId),
+      createdAt: p.createdAt.toISOString(),
+    })),
     video: game.recap ? { type: game.recap.type, size: game.recap.size } : null,
   };
 }

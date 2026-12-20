@@ -62,6 +62,15 @@ locally and on the hosted site alike. In testing mode:
   tributes without a position wait at the cornucopia.
 - The game is left off the public front page.
 
+## Points of interest
+
+Besides bars, an arena can have **📸 points of interest** (the arena editor's second tool). Each
+has a photo task ("A selfie with the statue") and preset loot like a bar. A player standing there
+takes the photo with their phone camera (shrunk on the phone, then uploaded); that unlocks the
+items lying there. One photo per player and place (a retake replaces it). The gamemaster sees
+every photo on the game page; once a game is over they appear in its public recap. Photos are
+kept in the `photos` Docker volume (`PHOTOS_DIR`).
+
 ## Front page and recaps
 
 `/` (for anyone not logged in as a player) and `/games` show the past games, the game being
@@ -69,7 +78,8 @@ played now (only how many remain) and the arenas, without logging in. A finished
 `/games/<id>`, has the winner, awards, a table of stats per tribute, the story of the game
 (kills, escapes, sponsors, airdrops, zone and hazards) and a **recap video**: the gamemaster
 uploads it on the game's page once the game is over (MP4 plays everywhere; up to 8 GB).
-Videos are kept in the `recaps` Docker volume (`RECAPS_DIR`); they are **not** in the nightly
+Videos and photos are kept in the `recaps` and `photos` Docker volumes; they are **not** in the
+nightly
 database backups, so keep your own copy.
 
 ## Production (pubcrawl.kjaer-thomsen.dk)

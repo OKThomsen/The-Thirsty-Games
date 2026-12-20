@@ -186,7 +186,7 @@ export function BarStockTool({ state, act }: { state: GameState; act: GameAction
         <option value="">Choose a bar…</option>
         {state.hotspots.map((h) => (
           <option key={h.id} value={h.id}>
-            {h.name} ({h.stock.length} items)
+            {h.kind === 'poi' ? '📸' : '🍺'} {h.name} ({h.stock.length} items)
           </option>
         ))}
       </select>

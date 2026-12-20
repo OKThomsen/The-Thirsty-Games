@@ -25,6 +25,8 @@ export function describeItem(key: string): string {
 }
 
 export const errorText: Record<string, string> = {
+  photo_first: 'Take the photo first: it unlocks the items here.',
+  unsupported_photo: 'That picture format is not supported. Try again with the camera.',
   busy: 'Finish what you are doing first (a battle or a trade).',
   too_far: 'You are too far away from it.',
   changed: 'The trade changed. Look again before you confirm.',

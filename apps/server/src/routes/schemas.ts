@@ -46,6 +46,8 @@ export const arenaSchema = {
           name: { type: 'string', minLength: 1, maxLength: 80 },
           position: latLngSchema,
           radiusM: { type: 'number', minimum: 5, maximum: 500 },
+          kind: { type: 'string', enum: ['bar', 'poi'] },
+          task: { type: 'string', maxLength: 200 },
           stock: {
             type: 'array',
             maxItems: 100,

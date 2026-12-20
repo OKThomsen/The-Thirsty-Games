@@ -67,6 +67,8 @@ export interface RecapInput {
   gifts: { tributeId: number }[];
   /** Completed trades. */
   trades: { fromId: number; toId: number }[];
+  /** Photos taken at points of interest. */
+  photos?: { tributeId: number }[];
 }
 
 export interface PlayerRecap {
@@ -98,6 +100,7 @@ export interface PlayerRecap {
   itemsTaken: number;
   walkedM: number;
   barsVisited: number;
+  photos: number;
 }
 
 export interface Award {
@@ -153,6 +156,7 @@ export function computeRecap(input: RecapInput): Recap {
       itemsTaken: t.stats.itemsTaken ?? 0,
       walkedM: Math.round(t.stats.walkedM ?? 0),
       barsVisited: t.stats.bars?.length ?? 0,
+      photos: 0,
     });
   }
 
@@ -192,6 +196,10 @@ export function computeRecap(input: RecapInput): Recap {
   for (const g of input.gifts) {
     const p = players.get(g.tributeId);
     if (p) p.gifts++;
+  }
+  for (const ph of input.photos ?? []) {
+    const p = players.get(ph.tributeId);
+    if (p) p.photos++;
   }
   for (const t of input.trades) {
     for (const id of [t.fromId, t.toId]) {
@@ -306,6 +314,13 @@ export function computeRecap(input: RecapInput): Recap {
     'Marathon',
     (p) => p.walkedM,
     (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} km` : `${n} m`) + ' walked',
+  );
+  most(
+    'photos',
+    '📸',
+    'Paparazzi',
+    (p) => p.photos,
+    (n) => plural(n, 'photo') + ' taken',
   );
   most(
     'hoarder',

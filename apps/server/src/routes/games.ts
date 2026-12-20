@@ -7,6 +7,7 @@ import {
   rollItems,
   itemByKey,
   STOCK_KEYS,
+  DEFAULT_POI_TASK,
   startingStock,
   MIN_ZONE_RADIUS_M,
   STARTING_HP,
@@ -21,6 +22,7 @@ import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import {
   arenas,
+  gamePhotos,
   gameBattles,
   gameEvents,
   gameHazards,
@@ -46,7 +48,8 @@ export const gameRoutes: FastifyPluginAsync<{
   db: Database;
   hub: LiveHub;
   recapsDir: string;
-}> = async (app, { db, hub, recapsDir }) => {
+  photosDir: string;
+}> = async (app, { db, hub, recapsDir, photosDir }) => {
   app.addHook('preHandler', requireGamemaster);
 
   app.get('/games', async () =>
@@ -102,6 +105,8 @@ export const gameRoutes: FastifyPluginAsync<{
               lng: h.position.lng,
               radiusM: Math.round(h.radiusM),
               stock: startingStock(h.stock),
+              kind: h.kind ?? 'bar',
+              task: h.kind === 'poi' ? h.task?.trim() || DEFAULT_POI_TASK : null,
             })),
           );
         }
@@ -132,12 +137,17 @@ export const gameRoutes: FastifyPluginAsync<{
     '/games/:id',
     { schema: { params: idParams } },
     async (request, reply) => {
+      const photos = await db
+        .select({ file: gamePhotos.file })
+        .from(gamePhotos)
+        .where(eq(gamePhotos.gameId, request.params.id));
       const [row] = await db
         .delete(games)
         .where(eq(games.id, request.params.id))
         .returning({ id: games.id, recap: games.recap });
       if (!row) return reply.code(404).send({ error: 'not_found' });
       if (row.recap) await rm(join(recapsDir, row.recap.file), { force: true });
+      for (const p of photos) await rm(join(photosDir, p.file), { force: true });
       hub.gamesChanged();
       hub.gameChanged(row.id);
       return reply.code(204).send();
@@ -186,6 +196,10 @@ export const gameRoutes: FastifyPluginAsync<{
     '/games/:id/tributes/:tributeId',
     { schema: { params: tributeParams } },
     async (request, reply) => {
+      const photos = await db
+        .select({ file: gamePhotos.file })
+        .from(gamePhotos)
+        .where(eq(gamePhotos.tributeId, request.params.tributeId));
       const [row] = await db
         .delete(tributes)
         .where(
@@ -193,6 +207,7 @@ export const gameRoutes: FastifyPluginAsync<{
         )
         .returning({ id: tributes.id });
       if (!row) return reply.code(404).send({ error: 'not_found' });
+      for (const p of photos) await rm(join(photosDir, p.file), { force: true });
       hub.gameChanged(request.params.id);
       hub.gamesChanged();
       return reply.code(204).send();

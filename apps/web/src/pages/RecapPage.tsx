@@ -110,6 +110,7 @@ export function RecapPage() {
               <th title="Bars visited">🍺</th>
               <th title="Distance walked">👟</th>
               <th title="Sponsor gifts">🪂</th>
+              <th title="Photos at points of interest">📸</th>
               <th>Lasted</th>
               <th>Fate</th>
             </tr>
@@ -135,6 +136,7 @@ export function RecapPage() {
                 <td>{p.barsVisited}</td>
                 <td>{formatDistance(p.walkedM)}</td>
                 <td>{p.gifts}</td>
+                <td>{p.photos}</td>
                 <td>{p.survivedMs !== null ? formatDuration(p.survivedMs) : '–'}</td>
                 <td className="small">{deathText(p)}</td>
               </tr>
@@ -142,6 +144,26 @@ export function RecapPage() {
           </tbody>
         </table>
       </div>
+
+      {data.photos.length > 0 && (
+        <>
+          <h2>Photos</h2>
+          <div className="photo-grid">
+            {data.photos.map((p) => (
+              <a key={p.id} href={`/api/photos/${p.id}`} target="_blank" rel="noreferrer">
+                <img
+                  src={`/api/photos/${p.id}`}
+                  alt={`${name(p.tributeId)} at ${p.place}`}
+                  loading="lazy"
+                />
+                <span className="small">
+                  {name(p.tributeId)} · {p.place} · {formatClock(p.createdAt)}
+                </span>
+              </a>
+            ))}
+          </div>
+        </>
+      )}
 
       <h2>How it went</h2>
       <ol className="timeline">

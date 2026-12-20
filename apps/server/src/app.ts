@@ -23,6 +23,8 @@ export interface AppOptions {
   trustProxy?: string;
   /** Where recap videos are kept. */
   recapsDir?: string;
+  /** Where photos from points of interest are kept. */
+  photosDir?: string;
   logger?: boolean;
   hub?: LiveHub;
 }
@@ -33,6 +35,7 @@ export async function buildApp({
   secureCookies = false,
   trustProxy,
   recapsDir = join(process.cwd(), 'data', 'recaps'),
+  photosDir = join(process.cwd(), 'data', 'photos'),
   logger = true,
   hub = new LiveHub(),
 }: AppOptions) {
@@ -43,10 +46,10 @@ export async function buildApp({
   await app.register(authRoutes, { prefix: '/api', db, hub, secureCookies });
   await app.register(userRoutes, { prefix: '/api', db, hub });
   await app.register(arenaRoutes, { prefix: '/api', db });
-  await app.register(gameRoutes, { prefix: '/api', db, hub, recapsDir });
-  await app.register(playerRoutes, { prefix: '/api', db, hub });
+  await app.register(gameRoutes, { prefix: '/api', db, hub, recapsDir, photosDir });
+  await app.register(playerRoutes, { prefix: '/api', db, hub, photosDir });
   await app.register(wsRoutes, { prefix: '/api', hub });
-  await app.register(publicRoutes, { prefix: '/api', db, recapsDir });
+  await app.register(publicRoutes, { prefix: '/api', db, recapsDir, photosDir });
   await app.register(recapRoutes, { prefix: '/api', db, hub, recapsDir });
 
   if (webDist) {

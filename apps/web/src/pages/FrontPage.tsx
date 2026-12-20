@@ -3,7 +3,7 @@ import { Circle as CircleMarker, Marker, Tooltip } from 'react-leaflet';
 import { Link } from 'react-router';
 import { api } from '../api';
 import { useSession } from '../auth';
-import { BaseMap, Cornucopia, FitZone, icons, Zone } from '../components/GameMap';
+import { BaseMap, Cornucopia, FitZone, icons, placeColor, Zone } from '../components/GameMap';
 import { formatClock, formatDate } from '../format';
 import type { PublicOverview } from '../types';
 
@@ -107,9 +107,12 @@ export function FrontPage() {
                         <CircleMarker
                           center={h.position}
                           radius={h.radiusM}
-                          pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }}
+                          pathOptions={{ color: placeColor(h.kind), weight: 1, fillOpacity: 0.12 }}
                         />
-                        <Marker position={h.position} icon={icons.bar}>
+                        <Marker
+                          position={h.position}
+                          icon={h.kind === 'poi' ? icons.poi : icons.bar}
+                        >
                           <Tooltip direction="top" offset={[0, -12]}>
                             {h.name}
                           </Tooltip>
@@ -119,7 +122,10 @@ export function FrontPage() {
                   </BaseMap>
                   <h3>{a.name}</h3>
                   <p className="muted small">
-                    {a.hotspots.length} bars · {(a.zone.radiusM / 1000).toFixed(1)} km radius ·{' '}
+                    {a.hotspots.filter((h) => h.kind !== 'poi').length} bars ·{' '}
+                    {a.hotspots.filter((h) => h.kind === 'poi').length > 0 &&
+                      `${a.hotspots.filter((h) => h.kind === 'poi').length} points of interest · `}{' '}
+                    {(a.zone.radiusM / 1000).toFixed(1)} km radius ·{' '}
                     {a.timesPlayed === 0
                       ? 'never played'
                       : `played ${a.timesPlayed} time${a.timesPlayed === 1 ? '' : 's'}`}

@@ -64,6 +64,13 @@
       "when": 1797801103777,
       "tag": "0008_recaps_test_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797801638667,
+      "tag": "0009_points_of_interest",
+      "breakpoints": true
     }
   ]
 }

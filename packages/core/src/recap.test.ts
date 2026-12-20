@@ -45,6 +45,7 @@ const input: RecapInput = {
   ],
   gifts: [{ tributeId: 3 }, { tributeId: 3 }],
   trades: [{ fromId: 2, toId: 3 }],
+  photos: [{ tributeId: 2 }, { tributeId: 2 }, { tributeId: 1 }],
 };
 
 describe('recap', () => {
@@ -78,6 +79,7 @@ describe('recap', () => {
     expect(award('bars')?.value).toBe('3 bars visited');
     expect(award('trades')?.tributeIds).toEqual([3, 2]);
     expect(award('pacifist')?.tributeIds).toEqual([3]);
+    expect(award('photos')).toMatchObject({ tributeIds: [2], value: '2 photos taken' });
     // Nobody healed: no medic.
     expect(award('medic')).toBeUndefined();
   });

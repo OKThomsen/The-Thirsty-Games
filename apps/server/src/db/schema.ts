@@ -124,6 +124,12 @@ export const gameHotspots = pgTable(
     radiusM: integer('radius_m').notNull(),
     /** Item keys lying at the bar: players at the bar see them and take what they can carry. */
     stock: jsonb('stock').$type<string[]>().notNull().default([]),
+    /** A bar, or a point of interest (take a photo there to unlock its items). */
+    kind: text('kind', { enum: ['bar', 'poi'] })
+      .notNull()
+      .default('bar'),
+    /** Points of interest: what the photo should show. */
+    task: text('task'),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -328,4 +334,30 @@ export const gameTrades = pgTable(
     endedAt: timestamp('ended_at', { withTimezone: true }),
   },
   (t) => [index('game_trades_game').on(t.gameId)],
+);
+
+/** A photo a tribute took at a point of interest; one per tribute and place (a retake replaces it). */
+export const gamePhotos = pgTable(
+  'game_photos',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    hotspotId: integer('hotspot_id')
+      .notNull()
+      .references(() => gameHotspots.id, { onDelete: 'cascade' }),
+    tributeId: integer('tribute_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    /** File name in PHOTOS_DIR. */
+    file: text('file').notNull(),
+    type: text('type').notNull(),
+    size: integer('size').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('game_photos_game').on(t.gameId),
+    uniqueIndex('game_photos_place_tribute').on(t.hotspotId, t.tributeId),
+  ],
 );

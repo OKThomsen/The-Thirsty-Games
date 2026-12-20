@@ -1195,3 +1195,39 @@ table.stats tr.survivor td {
   border-radius: 12px;
   margin-bottom: 2rem;
 }
+
+/* Points of interest. */
+.at-poi {
+  border-color: #a274e0;
+}
+.poi-task {
+  font-style: italic;
+  font-size: 1.05rem;
+}
+.poi-name {
+  border-color: #a274e0 !important;
+}
+.poi-thumb {
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.6rem;
+}
+.photo-grid a {
+  display: grid;
+  gap: 0.2rem;
+  color: inherit;
+  text-decoration: none;
+}
+.photo-grid img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--panel-2);
+}

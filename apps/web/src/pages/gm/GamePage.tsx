@@ -400,6 +400,23 @@ export function GamePage() {
             🧪 Move tributes (drag their markers on the map)
           </label>
         )}
+        {state.photos.length > 0 && (
+          <>
+            <h3>📸 Photos ({state.photos.length})</h3>
+            <div className="photo-grid">
+              {state.photos.map((p) => (
+                <a key={p.id} href={`/api/photos/${p.id}`} target="_blank" rel="noreferrer">
+                  <img src={`/api/photos/${p.id}`} alt="" loading="lazy" />
+                  <span className="small">
+                    {state.tributes.find((t) => t.id === p.tributeId)?.name} ·{' '}
+                    {state.hotspots.find((h) => h.id === p.hotspotId)?.name} ·{' '}
+                    {timeAgo(p.createdAt)}
+                  </span>
+                </a>
+              ))}
+            </div>
+          </>
+        )}
         <h3>Trades</h3>
         {state.trades.length === 0 ? (
           <p className="muted small">No trades yet.</p>

@@ -11,6 +11,10 @@ export interface Position {
 
 export interface GameHotspot {
   id: number;
+  /** A bar, or a point of interest (take a photo there to unlock its items). */
+  kind: 'bar' | 'poi';
+  /** Points of interest: what the photo should show. */
+  task: string | null;
   name: string;
   lat: number;
   lng: number;
@@ -85,6 +89,8 @@ export interface GameState {
   news: GameEvent[];
   /** Newest first: open battles and the last ones that ended. */
   battles: GmBattle[];
+  /** Photos from points of interest, newest first. */
+  photos: { id: number; hotspotId: number; tributeId: number; createdAt: string }[];
   trades: GmTrade[];
   caches: (Cache & { createdAt: string })[];
 }
@@ -148,6 +154,8 @@ export interface MyGame {
   trade?: MyTrade | null;
   /** The player's open battle, or one that ended in the last few minutes. */
   battle?: MyBattle | null;
+  /** Photos the player took at points of interest. */
+  photos?: { id: number; hotspotId: number }[];
   me?: {
     id: number;
     hp: number;
@@ -249,7 +257,7 @@ export interface PublicOverview {
     name: string;
     zone: Circle;
     cornucopia: LatLng;
-    hotspots: { name: string; position: LatLng; radiusM: number }[];
+    hotspots: { kind: 'bar' | 'poi'; name: string; position: LatLng; radiusM: number }[];
     timesPlayed: number;
   }[];
 }
@@ -271,8 +279,9 @@ export interface PublicRecap extends Recap {
     finishedAt: string | null;
     zone: Circle;
     cornucopia: LatLng;
-    hotspots: Omit<GameHotspot, 'stock'>[];
+    hotspots: Omit<GameHotspot, 'stock' | 'task'>[];
   };
   highlights: Highlight[];
+  photos: { id: number; tributeId: number; place: string; createdAt: string }[];
   video: { type: string; size: number } | null;
 }

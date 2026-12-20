@@ -16,4 +16,6 @@ export const config = {
   trustProxy: process.env.TRUST_PROXY || undefined,
   /** Where recap videos are stored (a Docker volume in production). */
   recapsDir: process.env.RECAPS_DIR || undefined,
+  /** Where photos from points of interest are stored (a Docker volume in production). */
+  photosDir: process.env.PHOTOS_DIR || undefined,
 };

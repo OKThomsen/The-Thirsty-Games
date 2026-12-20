@@ -6,7 +6,7 @@ import {
   type LatLng,
   type TributeStats,
 } from '@thirsty/core';
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { gameHotspots, tributes } from '../db/schema.js';
 import { atBar, type Db } from './places.js';
 
@@ -60,7 +60,7 @@ export async function trackMovement(
       radiusM: gameHotspots.radiusM,
     })
     .from(gameHotspots)
-    .where(eq(gameHotspots.gameId, tribute.gameId));
+    .where(and(eq(gameHotspots.gameId, tribute.gameId), eq(gameHotspots.kind, 'bar')));
   const visited = stats.bars ?? [];
   const fresh = bars.filter((b) => !visited.includes(b.id) && atBar(spot, b)).map((b) => b.id);
   if (fresh.length > 0) change.bars = [...visited, ...fresh];

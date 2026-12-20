@@ -3,7 +3,15 @@ import { and, asc, count, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
-import { gameBattles, gameCaches, gameHotspots, tributes, users } from '../db/schema.js';
+import {
+  gameBattles,
+  gameCaches,
+  gameHotspots,
+  gamePhotos,
+  tributes,
+  users,
+} from '../db/schema.js';
+import { contentType, mediaName, removeMedia, saveUpload } from '../media.js';
 import {
   act,
   challenge,
@@ -36,11 +44,24 @@ const itemBody = {
  * A player's own view and actions. Everything here acts on the logged-in user's own tribute
  * only: there is no tribute id in these routes to tamper with.
  */
-export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (
-  app,
-  { db, hub },
-) => {
+/** Phone photos, downscaled on the phone first: 25 MB is plenty. */
+const MAX_PHOTO_BYTES = 25 * 1024 ** 2;
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
+export const playerRoutes: FastifyPluginAsync<{
+  db: Database;
+  hub: LiveHub;
+  photosDir: string;
+}> = async (app, { db, hub, photosDir }) => {
   app.addHook('preHandler', requireActiveUser);
+  // Photos arrive as the raw request body, streamed to disk.
+  app.addContentTypeParser(/^image\//, (_request, _payload, done) => done(null));
 
   /** The tribute and game of the logged-in player, or a reply saying why not. */
   const current = async (
@@ -113,6 +134,11 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
       },
       battle: await myBattle(db, game.id, tribute),
       trade: await myTrade(db, game.id, tribute.id),
+      // The photos this tribute has taken at points of interest.
+      photos: await db
+        .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId })
+        .from(gamePhotos)
+        .where(eq(gamePhotos.tributeId, tribute.id)),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -229,6 +255,14 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
           if (!bar) return { error: 'not_found' } as const;
           const where = barCheck(tribute, bar);
           if (where) return { error: where } as const;
+          // A point of interest gives up its items only to those who took the photo.
+          if (bar.kind === 'poi') {
+            const [photo] = await tx
+              .select({ id: gamePhotos.id })
+              .from(gamePhotos)
+              .where(and(eq(gamePhotos.hotspotId, bar.id), eq(gamePhotos.tributeId, tribute.id)));
+            if (!photo) return { error: 'photo_first' } as const;
+          }
           pile = bar.stock;
           save = (stock) =>
             tx.update(gameHotspots).set({ stock }).where(eq(gameHotspots.id, bar.id));
@@ -312,6 +346,59 @@ export const playerRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = 
         .where(eq(tributes.id, tribute.id));
       hub.gameChanged(game.id);
       return reply.code(204).send();
+    },
+  );
+
+  /**
+   * A photo at a point of interest the tribute is at (the raw image as the body). Unlocks the items
+   * lying there; taking another replaces it.
+   */
+  app.put<{ Params: { hotspotId: number } }>(
+    '/me/photos/:hotspotId',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['hotspotId'],
+          properties: { hotspotId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { tribute, game } = row;
+      const [place] = await db
+        .select()
+        .from(gameHotspots)
+        .where(
+          and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, game.id)),
+        );
+      if (place?.kind !== 'poi') return reply.code(404).send({ error: 'not_found' });
+      const where = barCheck(tribute, place);
+      if (where) return reply.code(409).send({ error: where });
+      const type = contentType(request);
+      const ext = PHOTO_EXTENSIONS[type];
+      if (!ext) return reply.code(415).send({ error: 'unsupported_photo' });
+      const file = mediaName(`game-${game.id}-place-${place.id}-tribute-${tribute.id}`, ext);
+      const size = await saveUpload(request.raw, photosDir, file, MAX_PHOTO_BYTES);
+      if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
+      if (size === 'empty') return reply.code(400).send({ error: 'empty' });
+      const [old] = await db
+        .select({ file: gamePhotos.file })
+        .from(gamePhotos)
+        .where(and(eq(gamePhotos.hotspotId, place.id), eq(gamePhotos.tributeId, tribute.id)));
+      const [photo] = await db
+        .insert(gamePhotos)
+        .values({ gameId: game.id, hotspotId: place.id, tributeId: tribute.id, file, type, size })
+        .onConflictDoUpdate({
+          target: [gamePhotos.hotspotId, gamePhotos.tributeId],
+          set: { file, type, size, createdAt: new Date() },
+        })
+        .returning({ id: gamePhotos.id });
+      if (old) await removeMedia(photosDir, old.file);
+      hub.gameChanged(game.id);
+      return { id: photo!.id };
     },
   );
 

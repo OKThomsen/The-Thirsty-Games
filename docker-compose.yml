@@ -27,8 +27,9 @@ services:
     ports:
       - '${APP_PORT:-8100}:3000'
     volumes:
-      # Recap videos of finished games.
+      # Recap videos of finished games, and photos from points of interest.
       - recaps:/data/recaps
+      - photos:/data/photos
     depends_on:
       db:
         condition: service_healthy
@@ -36,3 +37,4 @@ services:
 volumes:
   db-data:
   recaps:
+  photos:

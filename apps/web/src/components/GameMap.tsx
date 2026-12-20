@@ -66,6 +66,7 @@ const icon = (className: string, html: string, size = 30) =>
 
 export const icons = {
   bar: icon('pin-bar', '🍺'),
+  poi: icon('pin-poi', '📸'),
   cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
   tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me') =>
@@ -97,11 +98,17 @@ export function Cornucopia({ position }: { position: LatLng }) {
   );
 }
 
+/** Bars are amber, points of interest violet. */
+export const placeColor = (kind: 'bar' | 'poi' | undefined) =>
+  kind === 'poi' ? '#a274e0' : '#e0803a';
+
+/** Bars and points of interest. */
 export function Bars({
   hotspots,
 }: {
   hotspots: {
     id?: number;
+    kind?: 'bar' | 'poi';
     name: string;
     lat: number;
     lng: number;
@@ -116,9 +123,9 @@ export function Bars({
           <Circle
             center={h}
             radius={h.radiusM}
-            pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }}
+            pathOptions={{ color: placeColor(h.kind), weight: 1, fillOpacity: 0.12 }}
           />
-          <Marker position={h} icon={icons.bar}>
+          <Marker position={h} icon={h.kind === 'poi' ? icons.poi : icons.bar}>
             <Tooltip direction="top" offset={[0, -12]}>
               {h.name}
               {h.stock !== undefined &&

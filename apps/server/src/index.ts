@@ -16,6 +16,7 @@ const app = await buildApp({
   secureCookies: config.secureCookies,
   trustProxy: config.trustProxy,
   recapsDir: config.recapsDir,
+  photosDir: config.photosDir,
 });
 
 // Every 15 s: zone shrinks move along, and damage for being outside the zone or inside a hazard.

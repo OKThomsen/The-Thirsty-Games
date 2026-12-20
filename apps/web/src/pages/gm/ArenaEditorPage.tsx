@@ -1,5 +1,6 @@
 import {
   DEFAULT_HOTSPOT_RADIUS_M,
+  DEFAULT_POI_TASK,
   MIN_ZONE_RADIUS_M,
   ODENSE,
   presetLoot,
@@ -12,11 +13,11 @@ import { useEffect, useState } from 'react';
 import { Circle, Marker, Tooltip } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api';
-import { BaseMap, FitZone, icons, MapClick, Zone } from '../../components/GameMap';
+import { BaseMap, FitZone, icons, MapClick, placeColor, Zone } from '../../components/GameMap';
 import type { Arena } from '../../types';
 import { ItemListEditor } from './TributeEditor';
 
-type Tool = 'bar' | 'zone' | 'cornucopia';
+type Tool = 'bar' | 'poi' | 'zone' | 'cornucopia';
 type Draft = ArenaLayout & { name: string };
 
 const blank: Draft = {
@@ -31,8 +32,16 @@ const toLatLng = (event: L.LeafletEvent): LatLng => {
   return { lat, lng };
 };
 
+const TOOL_LABEL: Record<Tool, string> = {
+  bar: '🍺 Add bars',
+  poi: '📸 Add points of interest',
+  zone: '⭕ Zone centre',
+  cornucopia: '🏛️ Cornucopia',
+};
+
 const TOOL_HELP: Record<Tool, string> = {
   bar: 'Click the map to add a bar. Drag pins to move them.',
+  poi: 'Click the map to add a point of interest: players take a photo there to unlock its items.',
   zone: 'Click the map to move the centre of the play zone.',
   cornucopia: 'Click the map to place the cornucopia (where the game starts).',
 };
@@ -91,15 +100,24 @@ export function ArenaEditorPage() {
     update({ hotspots: draft.hotspots.map((h, i) => (i === index ? { ...h, ...change } : h)) });
 
   const onMapClick = (point: LatLng) => {
-    if (tool === 'bar') {
+    if (tool === 'bar' || tool === 'poi') {
+      const same = draft.hotspots.filter((h) => (h.kind ?? 'bar') === tool).length;
       update({
         hotspots: [
           ...draft.hotspots,
-          {
-            name: `Bar ${draft.hotspots.length + 1}`,
-            position: point,
-            radiusM: DEFAULT_HOTSPOT_RADIUS_M,
-          },
+          tool === 'bar'
+            ? {
+                name: `Bar ${same + 1}`,
+                position: point,
+                radiusM: DEFAULT_HOTSPOT_RADIUS_M,
+              }
+            : {
+                kind: 'poi',
+                name: `Point of interest ${same + 1}`,
+                task: DEFAULT_POI_TASK,
+                position: point,
+                radiusM: DEFAULT_HOTSPOT_RADIUS_M,
+              },
         ],
       });
     } else if (tool === 'zone') {
@@ -119,9 +137,9 @@ export function ArenaEditorPage() {
           onChange={(e) => update({ name: e.target.value })}
         />
         <div className="tools">
-          {(['bar', 'zone', 'cornucopia'] as const).map((t) => (
+          {(['bar', 'poi', 'zone', 'cornucopia'] as const).map((t) => (
             <button key={t} className={tool === t ? 'primary' : ''} onClick={() => setTool(t)}>
-              {t === 'bar' ? '🍺 Add bars' : t === 'zone' ? '⭕ Zone centre' : '🏛️ Cornucopia'}
+              {TOOL_LABEL[t]}
             </button>
           ))}
         </div>
@@ -137,7 +155,10 @@ export function ArenaEditorPage() {
             onChange={(e) => update({ zone: { ...draft.zone, radiusM: Number(e.target.value) } })}
           />
         </label>
-        <h3>Bars ({draft.hotspots.length})</h3>
+        <h3>
+          Bars ({draft.hotspots.filter((h) => h.kind !== 'poi').length}) and points of interest (
+          {draft.hotspots.filter((h) => h.kind === 'poi').length})
+        </h3>
         <p className="muted small">
           🎒 sets the loot each bar starts a game with. 🎲 Random items are rolled when the game
           starts.
@@ -145,7 +166,12 @@ export function ArenaEditorPage() {
         <ul className="bar-list">
           {draft.hotspots.map((h, i) => (
             <li key={i}>
-              <input value={h.name} onChange={(e) => updateBar(i, { name: e.target.value })} />
+              <input
+                value={h.name}
+                title={h.kind === 'poi' ? 'Point of interest' : 'Bar'}
+                className={h.kind === 'poi' ? 'poi-name' : ''}
+                onChange={(e) => updateBar(i, { name: e.target.value })}
+              />
               <input
                 type="number"
                 min={5}
@@ -174,6 +200,17 @@ export function ArenaEditorPage() {
               </button>
               {lootOf === i && (
                 <div className="bar-loot">
+                  {h.kind === 'poi' && (
+                    <label className="stack small">
+                      📸 Photo task
+                      <input
+                        value={h.task ?? ''}
+                        maxLength={200}
+                        placeholder={DEFAULT_POI_TASK}
+                        onChange={(e) => updateBar(i, { task: e.target.value })}
+                      />
+                    </label>
+                  )}
                   <ItemListEditor
                     allowRandom
                     items={presetLoot(h.stock)}
@@ -228,11 +265,11 @@ export function ArenaEditorPage() {
             <Circle
               center={h.position}
               radius={h.radiusM}
-              pathOptions={{ color: '#e0803a', weight: 1, fillOpacity: 0.12 }}
+              pathOptions={{ color: placeColor(h.kind), weight: 1, fillOpacity: 0.12 }}
             />
             <Marker
               position={h.position}
-              icon={icons.bar}
+              icon={h.kind === 'poi' ? icons.poi : icons.bar}
               draggable
               eventHandlers={{ dragend: (e) => updateBar(i, { position: toLatLng(e) }) }}
             >
