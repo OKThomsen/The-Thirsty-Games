@@ -3,7 +3,13 @@ import { api, ApiError } from './api';
 
 export type Session =
   | { role: 'gamemaster'; username: string }
-  | { role: 'player'; username: string; displayName: string; status: 'pending' | 'active' };
+  | {
+      role: 'player';
+      username: string;
+      displayName: string;
+      status: 'pending' | 'active';
+      avatar: string | null;
+    };
 
 export const sessionKey = ['session'];
 

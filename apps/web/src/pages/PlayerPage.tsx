@@ -10,7 +10,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
-import { useLogout } from '../auth';
+import { sessionKey, useLogout } from '../auth';
+import { AvatarPicker } from '../components/AvatarPicker';
 import { FallenOverlay } from '../components/FallenOverlay';
 import {
   Bars,
@@ -142,7 +143,7 @@ function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
   };
 }
 
-export function PlayerPage({ name }: { name: string }) {
+export function PlayerPage({ name, avatar }: { name: string; avatar: string | null }) {
   // Filmed fights still waiting to be sent from this phone.
   useEffect(() => void pump(), []);
   const logout = useLogout();
@@ -173,6 +174,16 @@ export function PlayerPage({ name }: { name: string }) {
         : null;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+  const picture = (
+    <AvatarPicker
+      name={name}
+      avatar={avatar}
+      path="/me/avatar"
+      onChanged={() =>
+        Promise.all([queryClient.invalidateQueries({ queryKey: sessionKey }), refresh()])
+      }
+    />
+  );
   const trading = useMutation({
     mutationFn: (input: TradeInput | { tributeId: number }) =>
       'tributeId' in input
@@ -218,6 +229,8 @@ export function PlayerPage({ name }: { name: string }) {
       <main className="auth-page">
         <h1 className="title">{name}</h1>
         <div className="card">
+          {picture}
+          <p className="muted small">Your picture is your marker on the map.</p>
           <p>You are not in a game yet. The gamemaster will add you.</p>
           <div className="row">
             <Link className="button" to="/games">
@@ -334,7 +347,9 @@ export function PlayerPage({ name }: { name: string }) {
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         <Caches caches={game.caches} />
-        {me.position && <TributeMarker name={name} position={me.position} alive={me.alive} me />}
+        {me.position && (
+          <TributeMarker name={name} avatar={avatar} position={me.position} alive={me.alive} me />
+        )}
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
       {game.testMode && (
@@ -434,7 +449,10 @@ export function PlayerPage({ name }: { name: string }) {
       )}
 
       <section className="card">
-        <h2>{name}</h2>
+        <div className="me-head">
+          <h2>{name}</h2>
+          {picture}
+        </div>
         <HpBar hp={me.hp} maxHp={me.maxHp} />
         {!me.alive && <p className="error">You have fallen. Join the gamemaster for a drink.</p>}
         <Inventory

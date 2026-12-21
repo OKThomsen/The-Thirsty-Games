@@ -2,30 +2,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BAR_PHOTO_TASK } from '@thirsty/core';
 import { useRef, useState } from 'react';
 import { errorText } from '../format';
+import { shrink } from '../image';
 import type { GameHotspot } from '../types';
 import { LootPile } from './BarLoot';
 import { ItemTile } from './Inventory';
 import { MediaPreview } from './Media';
-
-/** Photos are shrunk on the phone to this many pixels on the long side before uploading. */
-const MAX_SIDE = 1600;
-
-/** A JPEG of at most MAX_SIDE pixels; the original if the browser can't decode it. */
-async function shrink(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error())), 'image/jpeg', 0.85),
-    );
-  } catch {
-    return file;
-  }
-}
 
 /**
  * At a bar or point of interest: take the photo it asks for (a drink in hand at bars), which

@@ -76,6 +76,8 @@ export interface GameState {
     userId: number;
     name: string;
     username: string;
+    /** Profile picture URL, or null: the map shows initials. */
+    avatar: string | null;
     hp: number;
     maxHp: number;
     alive: boolean;
@@ -139,6 +141,7 @@ export interface UserAccount {
   id: number;
   username: string;
   displayName: string;
+  avatar: string | null;
   status: 'pending' | 'active';
   createdAt: string;
   /** The unfinished game they're in: a player plays one at a time. */

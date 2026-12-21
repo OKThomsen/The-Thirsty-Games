@@ -62,6 +62,14 @@ locally and on the hosted site alike. In testing mode:
   tributes without a position wait at the cornucopia.
 - The game is left off the public front page.
 
+## Profile pictures
+
+Players add a profile picture on their own page (**📷 Add picture**); it is cut square and
+shrunk on the phone, and becomes their round marker on every map (initials without one). The
+gamemaster can set or remove anyone's picture and rename players under **Players** on `/gm`, and
+change the picture from a tribute's **✎ Edit** on a game page. Pictures are kept in the `photos`
+volume (`avatars/`) and only shown to people who are logged in.
+
 ## Photos at bars and points of interest
 
 Arriving at a bar, a player is asked for a photo with a drink in their hand before the loot

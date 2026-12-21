@@ -98,16 +98,21 @@ const icon = (className: string, html: string, size = 30) =>
     iconAnchor: [size / 2, size / 2],
   });
 
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export const icons = {
   bar: icon('pin-bar', '🍺'),
   poi: icon('pin-poi', '📸'),
   ruin: icon('pin-ruin', '🏚️'),
   cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
-  tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me') =>
+  /** A circle with the tribute's profile picture, or their initials without one. */
+  tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me', avatar: string | null = null) =>
     L.divIcon({
-      className: `pin pin-tribute pin-${state}`,
-      html: `<span>${name.slice(0, 2).toUpperCase()}</span>`,
+      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}`,
+      html: avatar
+        ? `<span><img src="${escapeHtml(avatar)}" alt=""></span>`
+        : `<span>${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`,
       iconSize: [32, 32],
       iconAnchor: [16, 16],
     }),
@@ -240,12 +245,15 @@ export const STALE_MS = 5 * 60 * 1000;
 
 export function TributeMarker({
   name,
+  avatar = null,
   position,
   alive,
   me = false,
   onMove,
 }: {
   name: string;
+  /** Profile picture URL: drawn in the circle instead of the initials. */
+  avatar?: string | null;
   position: Position;
   alive: boolean;
   me?: boolean;
@@ -265,7 +273,7 @@ export function TributeMarker({
       )}
       <Marker
         position={position}
-        icon={icons.tribute(name, state)}
+        icon={icons.tribute(name, state, avatar)}
         zIndexOffset={1000}
         draggable={onMove !== undefined}
         eventHandlers={

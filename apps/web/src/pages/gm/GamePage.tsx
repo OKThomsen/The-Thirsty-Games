@@ -23,6 +23,7 @@ import { BattleVideos, NewBattleVideos } from './BattleVideos';
 import { RecapTool } from './RecapTool';
 import { PlacesTool, type Adding } from './PlacesTool';
 import { TributeEditor } from './TributeEditor';
+import { AvatarPicker } from '../../components/AvatarPicker';
 import { HpBar } from '../../components/HpBar';
 import { MediaPreview } from '../../components/Media';
 import { errorText, itemIcon, itemName, timeAgo } from '../../format';
@@ -392,6 +393,15 @@ export function GamePage() {
                   : 'no position yet'}
               </div>
               {editing === t.id && (
+                <AvatarPicker
+                  name={t.name}
+                  avatar={t.avatar}
+                  path={`/users/${t.userId}/avatar`}
+                  size={48}
+                  onChanged={refresh}
+                />
+              )}
+              {editing === t.id && (
                 <TributeEditor
                   key={`${t.id}-${t.hp}-${t.alive}-${t.items.join()}`}
                   tribute={t}
@@ -527,6 +537,7 @@ export function GamePage() {
             <TributeMarker
               key={t.id}
               name={t.name}
+              avatar={t.avatar}
               position={position}
               alive={t.alive}
               onMove={

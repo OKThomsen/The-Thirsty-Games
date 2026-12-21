@@ -158,7 +158,13 @@ export function LivePage() {
             game.tributes.map(
               (t) =>
                 t.position && (
-                  <TributeMarker key={t.id} name={t.name} position={t.position} alive={t.alive} />
+                  <TributeMarker
+                    key={t.id}
+                    name={t.name}
+                    avatar={t.avatar}
+                    position={t.position}
+                    alive={t.alive}
+                  />
                 ),
             )}
         </BaseMap>

@@ -23,7 +23,7 @@ export function HomePage() {
       </main>
     );
   }
-  return <PlayerPage name={session.displayName} />;
+  return <PlayerPage name={session.displayName} avatar={session.avatar} />;
 }
 
 /** A pending account has no WebSocket, so it checks every 15 seconds whether it's approved. */
