@@ -142,8 +142,9 @@ so drag a name to move its text away from places. Parts without a name stay grey
 the districts with the zone they start with; all maps show them, the player sees which one they
 are in, and photos, videos and filmed fights are tagged with it (by the last known position).
 
-The map itself shows no names at all (CARTO's label-free Voyager tiles): only the arena's own
-bars, points of interest and districts are named.
+The map is Esri's Dark Gray Canvas: streets, buildings, parks and water, with no shops, cafés or
+other businesses (only a few street and park names in small print), so the arena's own bars,
+points of interest and districts stand out.
 
 ## Places during a game
 

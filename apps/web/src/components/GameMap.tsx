@@ -18,13 +18,13 @@ import type { Position } from '../types';
 import { itemIcon, itemName, timeAgo } from '../format';
 
 /**
- * CARTO's Voyager map without any labels (OpenStreetMap data, free, no API key): streets, parks
- * and water, but no shop, street or place names, so only the arena's own places and districts
- * are named. Darkened with CSS (.map .leaflet-tile-pane).
+ * Esri's Dark Gray Canvas base (no API key): streets, buildings, parks and water, with no shops,
+ * businesses or other points of interest, so the arena's own places and districts stand out.
+ * Already dark: no CSS filter. Native tiles stop at zoom 16; closer zooms enlarge them.
  */
-const TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png';
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+const TILES =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ATTRIBUTION = 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
 
 export function BaseMap({
   children,
@@ -39,7 +39,7 @@ export function BaseMap({
 }) {
   return (
     <MapContainer center={center} zoom={zoom} className={className} zoomControl>
-      <TileLayer url={TILES} attribution={ATTRIBUTION} subdomains="abcd" maxZoom={20} />
+      <TileLayer url={TILES} attribution={ATTRIBUTION} maxNativeZoom={16} maxZoom={19} />
       {children}
     </MapContainer>
   );
