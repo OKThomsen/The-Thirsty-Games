@@ -116,6 +116,15 @@ export const ITEMS: readonly Item[] = [
       'Plant it at the bar you are at. You see every tribute who comes there, for as long as they stay.',
     heal: 0,
   },
+  {
+    key: 'scanner',
+    icon: '🔍',
+    kind: 'supply',
+    name: 'Scanner',
+    description:
+      'Scan the bar you are at before you touch the loot: it tells you whether a mine is planted there. Used up.',
+    heal: 0,
+  },
 ];
 
 /** The item that lets its carrier follow another tribute on the map. */
@@ -126,6 +135,8 @@ export const RADIO = 'radio';
 export const MINE = 'mine';
 /** Planted at a bar: shows its planter every tribute standing there. */
 export const SPYCAM = 'spycam';
+/** Used at a bar: tells whether a mine is planted there. */
+export const SCANNER = 'scanner';
 
 /** An airstrike lands this many minutes after the gamemaster confirms it (by default). */
 export const AIRSTRIKE_DELAY_MIN = 5;

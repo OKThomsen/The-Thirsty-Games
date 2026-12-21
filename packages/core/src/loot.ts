@@ -10,6 +10,7 @@ export const LOOT_TABLE: readonly { key: string; weight: number }[] = [
   { key: 'radio', weight: 2 },
   { key: 'mine', weight: 4 },
   { key: 'spycam', weight: 3 },
+  { key: 'scanner', weight: 4 },
   { key: 'knife', weight: 10 },
   { key: 'spear', weight: 7 },
   { key: 'sword', weight: 6 },

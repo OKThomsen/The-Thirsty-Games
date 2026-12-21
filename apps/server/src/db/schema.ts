@@ -221,6 +221,7 @@ export const EVENT_KINDS = [
   'airstrike',
   'mine',
   'spycam',
+  'scanner',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 

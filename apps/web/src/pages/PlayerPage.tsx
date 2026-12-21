@@ -238,10 +238,13 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         : null;
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
-      api<{ leftAt?: string | null; cache?: boolean; mine?: number } | undefined>(`/me/${path}`, {
-        method: 'POST',
-        body,
-      }),
+      api<{ leftAt?: string | null; cache?: boolean; mine?: number; mines?: number } | undefined>(
+        `/me/${path}`,
+        {
+          method: 'POST',
+          body,
+        },
+      ),
     onSuccess: (result, { path, body }) => {
       const item = (body as { item?: string }).item;
       if (path === 'take' && item) setNotice(`${itemIcon(item)} You took the ${itemName(item)}.`);
@@ -261,6 +264,14 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         );
       }
       if (result?.mine) setNotice(`💣 A mine went off! You lost ${result.mine} HP.`);
+      if (path === 'scan' && result?.mines !== undefined) {
+        const place = placeName((body as { hotspotId: number }).hotspotId);
+        setNotice(
+          result.mines === 0
+            ? `🔍 ${place} is clean: no mines.`
+            : `🔍 Careful! ${result.mines === 1 ? 'A mine is' : `${result.mines} mines are`} planted at ${place}. Touching the loot sets one off.`,
+        );
+      }
       return refresh();
     },
     onMutate: () => setNotice(null),
@@ -584,6 +595,9 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             radio.reset();
             setRadioing(true);
           }}
+          onScan={
+            atBar ? () => act.mutate({ path: 'scan', body: { hotspotId: atBar.id } }) : undefined
+          }
           onPlant={
             atBar
               ? (item) => act.mutate({ path: 'plant', body: { hotspotId: atBar.id, item } })

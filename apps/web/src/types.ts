@@ -85,7 +85,8 @@ export interface GameEvent {
     | 'tracker'
     | 'airstrike'
     | 'mine'
-    | 'spycam';
+    | 'spycam'
+    | 'scanner';
   tributeId: number | null;
   message: string | null;
   fallen: string[];

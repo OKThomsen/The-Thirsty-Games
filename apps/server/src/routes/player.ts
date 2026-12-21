@@ -7,6 +7,7 @@ import {
   RADIO,
   MINE,
   SPYCAM,
+  SCANNER,
   AIRSTRIKE_DAMAGE,
   takeItem,
   validDice,
@@ -385,6 +386,50 @@ export const playerRoutes: FastifyPluginAsync<{
       });
       hub.gameChanged(game.id);
       return reply.code(204).send();
+    },
+  );
+
+  /**
+   * Scans the bar or point of interest the player is standing at with their scanner (used up):
+   * tells how many mines are planted there. The player's own news keeps the result.
+   */
+  app.post<{ Body: { hotspotId: number } }>(
+    '/me/scan',
+    { schema: { body: hotspotBody } },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { game } = row;
+      const result = await db.transaction(async (tx) => {
+        await lockGame(tx, game.id);
+        const [tribute] = await tx.select().from(tributes).where(eq(tributes.id, row.tribute.id));
+        const items = tribute && withoutItem(tribute.items, SCANNER);
+        if (!tribute || !items) return { error: 'not_carried' } as const;
+        const [bar] = await tx
+          .select()
+          .from(gameHotspots)
+          .where(
+            and(eq(gameHotspots.id, request.body.hotspotId), eq(gameHotspots.gameId, game.id)),
+          );
+        if (!bar) return { error: 'not_found' } as const;
+        const where = barCheck(tribute, bar);
+        if (where) return { error: where } as const;
+        const mines = bar.mines.length;
+        await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        await tx.insert(gameEvents).values({
+          gameId: game.id,
+          tributeId: tribute.id,
+          kind: 'scanner',
+          message:
+            mines === 0
+              ? `🔍 You scanned ${bar.name}: no mines.`
+              : `🔍 You scanned ${bar.name}: ${mines === 1 ? 'a mine is' : `${mines} mines are`} planted here! Touching the loot sets ${mines === 1 ? 'it' : 'one'} off.`,
+        });
+        return { mines, place: bar.name };
+      });
+      if ('error' in result) return reply.code(409).send(result);
+      hub.gameChanged(game.id);
+      return result;
     },
   );
 

@@ -7,6 +7,7 @@ import {
   RADIO,
   MINE,
   SPYCAM,
+  SCANNER,
   type Slot,
 } from '@thirsty/core';
 import { useState } from 'react';
@@ -80,6 +81,7 @@ export function Inventory({
   tracking = null,
   onRadio,
   onPlant,
+  onScan,
 }: {
   items: string[];
   alive: boolean;
@@ -97,6 +99,8 @@ export function Inventory({
   onRadio?: () => void;
   /** Plants a mine or spycam at the place the player stands at; left out when not at one. */
   onPlant?: (key: string) => void;
+  /** Scans the place the player stands at for mines; left out when not at one. */
+  onScan?: () => void;
 }) {
   const [selected, setSelected] = useState<{ slot: Slot; index: number } | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
@@ -208,6 +212,21 @@ export function Inventory({
                   </button>
                 ) : (
                   <span className="muted small">Stand at a bar to plant it.</span>
+                ))}
+              {canUse &&
+                key === SCANNER &&
+                (onScan ? (
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      onScan();
+                      done();
+                    }}
+                  >
+                    🔍 Scan {atBar}
+                  </button>
+                ) : (
+                  <span className="muted small">Stand at a bar to scan it.</span>
                 ))}
               {key === TRACKER && tracking && (
                 <span className="muted small">Tracking {tracking}</span>
