@@ -92,6 +92,13 @@
       "when": 1797806601273,
       "tag": "0012_battle_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797854545620,
+      "tag": "0013_avatars",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import { arenaRoutes } from './routes/arenas.js';
 import { authRoutes } from './routes/auth.js';
 import { gameRoutes } from './routes/games.js';
 import { playerRoutes } from './routes/player.js';
-import { battleVideoRoutes, publicRoutes, recapRoutes } from './routes/public.js';
+import { avatarRoutes, battleVideoRoutes, publicRoutes, recapRoutes } from './routes/public.js';
 import { resumeProcessing } from './games/battleVideos.js';
 import { userRoutes } from './routes/users.js';
 import { wsRoutes } from './routes/ws.js';
@@ -45,13 +45,14 @@ export async function buildApp({
   await app.register(sessionPlugin, { db });
   app.get('/api/health', async () => ({ ok: true }));
   await app.register(authRoutes, { prefix: '/api', db, hub, secureCookies });
-  await app.register(userRoutes, { prefix: '/api', db, hub });
+  await app.register(userRoutes, { prefix: '/api', db, hub, photosDir });
   await app.register(arenaRoutes, { prefix: '/api', db });
   await app.register(gameRoutes, { prefix: '/api', db, hub, recapsDir, photosDir });
   await app.register(playerRoutes, { prefix: '/api', db, hub, photosDir });
   await app.register(wsRoutes, { prefix: '/api', hub });
   await app.register(publicRoutes, { prefix: '/api', db, recapsDir, photosDir });
   await app.register(battleVideoRoutes, { prefix: '/api', db, photosDir });
+  await app.register(avatarRoutes, { prefix: '/api', db, photosDir });
   // Battle videos that were being converted when the server stopped.
   app.addHook('onReady', () => resumeProcessing(db, hub, photosDir, app.log));
   await app.register(recapRoutes, { prefix: '/api', db, hub, recapsDir });

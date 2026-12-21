@@ -4,6 +4,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import { battleVideos, arenas, gamePhotos, games, tributes, users } from '../db/schema.js';
+import { AVATAR_TYPES, avatarsDir } from '../avatars.js';
 import { buildRecap } from '../games/recap.js';
 import { battlesDir } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
@@ -145,6 +146,34 @@ export const publicRoutes: FastifyPluginAsync<{
         join(photosDir, row.photo.file),
         row.photo.type,
         isPublic ? 'public, max-age=86400' : 'private, max-age=3600',
+      );
+    },
+  );
+};
+
+/** A profile picture: to anyone logged in (they show on the maps and on /live). */
+export const avatarRoutes: FastifyPluginAsync<{ db: Database; photosDir: string }> = async (
+  app,
+  { db, photosDir },
+) => {
+  app.get<{ Params: { id: number } }>(
+    '/avatars/:id',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      if (!request.gamemaster && !request.user) return reply.code(404).send({ error: 'not_found' });
+      const [user] = await db
+        .select({ avatar: users.avatar })
+        .from(users)
+        .where(eq(users.id, request.params.id));
+      if (!user?.avatar) return reply.code(404).send({ error: 'not_found' });
+      const type = AVATAR_TYPES[user.avatar.split('.').pop()!] ?? 'image/jpeg';
+      // The URL changes with every new picture, so it can be kept for long.
+      return sendMedia(
+        request,
+        reply,
+        join(avatarsDir(photosDir), user.avatar),
+        type,
+        'private, max-age=604800, immutable',
       );
     },
   );

@@ -23,6 +23,7 @@ export interface SessionUser {
   username: string;
   displayName: string;
   status: 'pending' | 'active';
+  avatar: string | null;
 }
 
 export async function createGmSession(db: Database, gamemasterId: number): Promise<string> {
@@ -61,6 +62,7 @@ export async function userForToken(db: Database, token: string): Promise<Session
       id: users.id,
       username: users.username,
       displayName: users.displayName,
+      avatar: users.avatar,
       status: users.status,
     })
     .from(userSessions)

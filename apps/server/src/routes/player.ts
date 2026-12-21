@@ -43,6 +43,7 @@ import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trad
 import { bumpStats, trackMovement } from '../games/stats.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
+import { removeAvatar, replaceAvatar } from '../avatars.js';
 
 const itemBody = {
   type: 'object',
@@ -367,6 +368,15 @@ export const playerRoutes: FastifyPluginAsync<{
       hub.gameChanged(game.id);
       return reply.code(204).send();
     },
+  );
+
+  /** The player's own profile picture (the raw image as the body): their marker on the maps. */
+  app.put('/me/avatar', (request, reply) =>
+    replaceAvatar(db, hub, photosDir, request.user!.id, request, reply),
+  );
+
+  app.delete('/me/avatar', (request, reply) =>
+    removeAvatar(db, hub, photosDir, request.user!.id, reply),
   );
 
   /**

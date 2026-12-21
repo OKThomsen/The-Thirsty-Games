@@ -11,6 +11,7 @@ import {
 } from '../auth/sessions.js';
 import type { Database } from '../db/client.js';
 import { gamemasters, users } from '../db/schema.js';
+import { avatarUrl } from '../avatars.js';
 import type { LiveHub } from '../live.js';
 
 export interface AuthRoutesOptions {
@@ -137,8 +138,8 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (
       return { role: 'gamemaster', username: request.gamemaster.username };
     }
     if (request.user) {
-      const { username, displayName, status } = request.user;
-      return { role: 'player', username, displayName, status };
+      const { id, username, displayName, status, avatar } = request.user;
+      return { role: 'player', username, displayName, status, avatar: avatarUrl(id, avatar) };
     }
     return reply.code(401).send({ error: 'unauthorized' });
   });

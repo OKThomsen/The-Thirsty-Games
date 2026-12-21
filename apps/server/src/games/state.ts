@@ -12,6 +12,7 @@ import {
   tributes,
   users,
 } from '../db/schema.js';
+import { avatarUrl } from '../avatars.js';
 import { battlesOf } from './battles.js';
 import { tradesOf } from './trades.js';
 
@@ -56,7 +57,12 @@ export async function gameState(db: Database, gameId: number) {
     .where(eq(gameHotspots.gameId, gameId))
     .orderBy(asc(gameHotspots.name));
   const rows = await db
-    .select({ tribute: tributes, name: users.displayName, username: users.username })
+    .select({
+      tribute: tributes,
+      name: users.displayName,
+      username: users.username,
+      avatar: users.avatar,
+    })
     .from(tributes)
     .innerJoin(users, eq(users.id, tributes.userId))
     .where(eq(tributes.gameId, gameId))
@@ -80,11 +86,12 @@ export async function gameState(db: Database, gameId: number) {
     finishedAt: game.finishedAt,
     hotspots: hotspots.map(({ gameId: _, ...h }) => h),
     hazards: await hazardsOf(db, gameId),
-    tributes: rows.map(({ tribute: t, name, username }) => ({
+    tributes: rows.map(({ tribute: t, name, username, avatar }) => ({
       id: t.id,
       userId: t.userId,
       name,
       username,
+      avatar: avatarUrl(t.userId, avatar),
       hp: t.hp,
       maxHp: t.maxHp,
       alive: t.alive,

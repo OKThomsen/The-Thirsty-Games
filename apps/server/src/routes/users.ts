@@ -4,6 +4,8 @@ import { requireGamemaster } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import { games, tributes, users } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
+import { removeMedia } from '../media.js';
+import { avatarsDir, avatarUrl, removeAvatar, replaceAvatar, userChanged } from '../avatars.js';
 
 const idParams = {
   type: 'object',
@@ -11,12 +13,18 @@ const idParams = {
   properties: { id: { type: 'integer', minimum: 1 } },
 } as const;
 
-/** The gamemaster's list of player accounts: approve new sign-ups, remove accounts. */
-export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = async (
-  app,
-  { db, hub },
-) => {
+/**
+ * The gamemaster's list of player accounts: approve new sign-ups, rename players, set their
+ * profile pictures, remove accounts.
+ */
+export const userRoutes: FastifyPluginAsync<{
+  db: Database;
+  hub: LiveHub;
+  photosDir: string;
+}> = async (app, { db, hub, photosDir }) => {
   app.addHook('preHandler', requireGamemaster);
+  // Profile pictures arrive as the raw request body.
+  app.addContentTypeParser(/^image\//, (_request, _payload, done) => done(null));
 
   app.get('/users', async () => {
     const rows = await db
@@ -24,6 +32,7 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
         id: users.id,
         username: users.username,
         displayName: users.displayName,
+        avatar: users.avatar,
         status: users.status,
         createdAt: users.createdAt,
       })
@@ -37,6 +46,7 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
       .where(and(ne(games.status, 'finished')));
     return rows.map((u) => ({
       ...u,
+      avatar: avatarUrl(u.id, u.avatar),
       inGame: playing.find((p) => p.userId === u.id)?.game ?? null,
     }));
   });
@@ -56,6 +66,47 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
     },
   );
 
+  /** Renames a player: the name shown in games, on maps and on /live. */
+  app.patch<{ Params: { id: number }; Body: { displayName: string } }>(
+    '/users/:id',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['displayName'],
+          additionalProperties: false,
+          properties: { displayName: { type: 'string', minLength: 1, maxLength: 40 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const displayName = request.body.displayName.trim();
+      if (!displayName) return reply.code(400).send({ error: 'display_name_required' });
+      const [row] = await db
+        .update(users)
+        .set({ displayName })
+        .where(eq(users.id, request.params.id))
+        .returning({ id: users.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      await userChanged(db, hub, row.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** Sets a player's profile picture (the raw image as the body). */
+  app.put<{ Params: { id: number } }>(
+    '/users/:id/avatar',
+    { schema: { params: idParams } },
+    (request, reply) => replaceAvatar(db, hub, photosDir, request.params.id, request, reply),
+  );
+
+  app.delete<{ Params: { id: number } }>(
+    '/users/:id/avatar',
+    { schema: { params: idParams } },
+    (request, reply) => removeAvatar(db, hub, photosDir, request.params.id, reply),
+  );
+
   app.delete<{ Params: { id: number } }>(
     '/users/:id',
     { schema: { params: idParams } },
@@ -63,8 +114,9 @@ export const userRoutes: FastifyPluginAsync<{ db: Database; hub: LiveHub }> = as
       const [row] = await db
         .delete(users)
         .where(eq(users.id, request.params.id))
-        .returning({ id: users.id });
+        .returning({ id: users.id, avatar: users.avatar });
       if (!row) return reply.code(404).send({ error: 'not_found' });
+      if (row.avatar) await removeMedia(avatarsDir(photosDir), row.avatar);
       hub.gamesChanged();
       return reply.code(204).send();
     },

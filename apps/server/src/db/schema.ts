@@ -54,6 +54,8 @@ export const users = pgTable(
     username: text('username').notNull(),
     /** The name shown in games and on /live. */
     displayName: text('display_name').notNull(),
+    /** Profile picture: a file in PHOTOS_DIR/avatars, or null for initials. */
+    avatar: text('avatar'),
     passwordHash: text('password_hash').notNull(),
     status: text('status', { enum: ['pending', 'active'] })
       .notNull()
