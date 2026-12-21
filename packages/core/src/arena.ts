@@ -1,4 +1,5 @@
 import type { Circle, LatLng } from './geo.js';
+import type { Districts } from './districts.js';
 import type { LootChances } from './loot.js';
 
 /**
@@ -33,6 +34,8 @@ export interface ArenaLayout {
   hotspots: Hotspot[];
   /** How likely each item is in random loot, for bars and points of interest. Left out: defaults. */
   loot?: LootChances | null;
+  /** The arena cut into named parts; left out: none. */
+  districts?: Districts | null;
 }
 
 export const DEFAULT_HOTSPOT_RADIUS_M = 40;
