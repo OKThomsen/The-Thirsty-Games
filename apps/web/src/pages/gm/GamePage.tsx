@@ -1,4 +1,10 @@
-import { circleWithin, MIN_ZONE_RADIUS_M, TRACKER, type Circle as ZoneCircle } from '@thirsty/core';
+import {
+  circleWithin,
+  MIN_ZONE_RADIUS_M,
+  TRACKER,
+  type Circle as ZoneCircle,
+  type LatLng,
+} from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Circle } from 'react-leaflet';
@@ -12,7 +18,7 @@ import {
   FitZone,
   Hazards,
   MapClick,
-  TributeMarker,
+  TributeMarkers,
   AirstrikeTargets,
   Zone,
 } from '../../components/GameMap';
@@ -531,35 +537,36 @@ export function GamePage() {
           hotspots={state.hotspots}
         />
         <Caches caches={state.caches} />
-        {state.tributes.map((t) => {
-          // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.
-          const position =
-            t.position ??
-            (moveTributes
-              ? {
-                  ...state.cornucopia,
-                  accuracyM: null,
-                  battery: null,
-                  source: 'browser' as const,
-                  seenAt: new Date(0).toISOString(),
-                }
-              : null);
-          if (!position) return null;
-          return (
-            <TributeMarker
-              key={t.id}
-              name={t.name}
-              avatar={t.avatar}
-              position={position}
-              alive={t.alive}
-              onMove={
-                moveTributes
-                  ? (point) => action.mutate({ path: `/tributes/${t.id}/position`, body: point })
-                  : undefined
-              }
-            />
-          );
-        })}
+        <TributeMarkers
+          markers={state.tributes.flatMap((t) => {
+            // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.
+            const position =
+              t.position ??
+              (moveTributes
+                ? {
+                    ...state.cornucopia,
+                    accuracyM: null,
+                    battery: null,
+                    source: 'browser' as const,
+                    seenAt: new Date(0).toISOString(),
+                  }
+                : null);
+            if (!position) return [];
+            return [
+              {
+                id: t.id,
+                name: t.name,
+                avatar: t.avatar,
+                position,
+                alive: t.alive,
+                onMove: moveTributes
+                  ? (point: LatLng) =>
+                      action.mutate({ path: `/tributes/${t.id}/position`, body: point })
+                  : undefined,
+              },
+            ];
+          })}
+        />
       </BaseMap>
     </main>
   );

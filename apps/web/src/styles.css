@@ -2013,3 +2013,44 @@ ul.plain {
   color: var(--good);
   font-weight: 600;
 }
+
+/* Tributes too close to tell apart: small dots, pictures in a box above with lines down. */
+.pin-dot span {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+.tribute-group {
+  overflow: visible;
+}
+.tribute-group-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.tribute-group-lines line {
+  stroke: white;
+  stroke-width: 1.5;
+  opacity: 0.85;
+  filter: drop-shadow(0 0 1px black);
+}
+.tribute-group-box {
+  position: absolute;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(20, 16, 12, 0.85);
+  border: 1px solid var(--gold);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.tribute-group-box .pin {
+  filter: none;
+}
+.tribute-group-box .pin-tribute span {
+  width: 28px;
+  height: 28px;
+  font-size: 0.65rem;
+}

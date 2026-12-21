@@ -23,7 +23,7 @@ import {
   FitZone,
   Hazards,
   MapClick,
-  TributeMarker,
+  TributeMarkers,
   AirstrikeTargets,
   clock,
   useNow,
@@ -412,28 +412,33 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         <Caches caches={game.caches} />
-        {me.position && (
-          <TributeMarker name={name} avatar={avatar} position={me.position} alive={me.alive} me />
-        )}
-        {data.tracked?.position && (
-          <TributeMarker
-            name={data.tracked.name}
-            avatar={data.tracked.avatar}
-            position={data.tracked.position}
-            alive
-            seenBy="tracker"
-          />
-        )}
-        {data.spotted?.map((s) => (
-          <TributeMarker
-            key={s.id}
-            name={s.name}
-            avatar={s.avatar}
-            position={s.position}
-            alive
-            seenBy="spycam"
-          />
-        ))}
+        <TributeMarkers
+          markers={[
+            ...(me.position
+              ? [{ id: 'me', name, avatar, position: me.position, alive: me.alive, me: true }]
+              : []),
+            ...(data.tracked?.position
+              ? [
+                  {
+                    id: 'tracked',
+                    name: data.tracked.name,
+                    avatar: data.tracked.avatar,
+                    position: data.tracked.position,
+                    alive: true,
+                    seenBy: 'tracker' as const,
+                  },
+                ]
+              : []),
+            ...(data.spotted ?? []).map((s) => ({
+              id: `spotted-${s.id}`,
+              name: s.name,
+              avatar: s.avatar,
+              position: s.position,
+              alive: true,
+              seenBy: 'spycam' as const,
+            })),
+          ]}
+        />
         <AirstrikeTargets strikes={data.airstrikes ?? []} hotspots={game.hotspots} />
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>

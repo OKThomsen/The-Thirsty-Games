@@ -180,6 +180,17 @@ export function AirstrikeTargets({
   );
 }
 
+type TributeState = 'alive' | 'dead' | 'stale' | 'me';
+type SeenBy = 'tracker' | 'spycam' | null;
+
+const tributeClass = (state: TributeState, avatar: string | null, seenBy: SeenBy) =>
+  `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}${seenBy === 'tracker' ? ' pin-tracked' : seenBy === 'spycam' ? ' pin-spotted' : ''}`;
+
+const tributeFace = (name: string, avatar: string | null) =>
+  avatar
+    ? `<span><img src="${escapeHtml(avatar)}" alt=""></span>`
+    : `<span>${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`;
+
 export const icons = {
   bar: icon('pin-bar', '🍺'),
   poi: icon('pin-poi', '📸'),
@@ -189,17 +200,23 @@ export const icons = {
   /** A circle with the tribute's profile picture, or their initials without one. */
   tribute: (
     name: string,
-    state: 'alive' | 'dead' | 'stale' | 'me',
+    state: TributeState,
     avatar: string | null = null,
-    seenBy: 'tracker' | 'spycam' | null = null,
+    seenBy: SeenBy = null,
   ) =>
     L.divIcon({
-      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}${seenBy === 'tracker' ? ' pin-tracked' : seenBy === 'spycam' ? ' pin-spotted' : ''}`,
-      html: avatar
-        ? `<span><img src="${escapeHtml(avatar)}" alt=""></span>`
-        : `<span>${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`,
+      className: tributeClass(state, avatar, seenBy),
+      html: tributeFace(name, avatar),
       iconSize: [32, 32],
       iconAnchor: [16, 16],
+    }),
+  /** A tribute's real spot when their picture sits in a group box above. */
+  tributeDot: (state: TributeState, seenBy: SeenBy = null) =>
+    L.divIcon({
+      className: `${tributeClass(state, null, seenBy)} pin-dot`,
+      html: '<span></span>',
+      iconSize: [12, 12],
+      iconAnchor: [6, 6],
     }),
 };
 
@@ -343,6 +360,105 @@ export function Caches({
 /** A position older than this is drawn faded. */
 export const STALE_MS = 5 * 60 * 1000;
 
+const tributeState = (position: Position, alive: boolean, me: boolean): TributeState => {
+  const stale = Date.now() - new Date(position.seenAt).getTime() > STALE_MS;
+  return !alive ? 'dead' : me ? 'me' : stale ? 'stale' : 'alive';
+};
+
+export type TributeMarkerProps = Parameters<typeof TributeMarker>[0];
+
+/** Tributes closer than this on screen share a group box. */
+const GROUP_PX = 34;
+
+/**
+ * All tributes on a map. Ones too close together to tell apart become small dots at their real
+ * spots, with their pictures in a box above and a line from each picture down to its dot.
+ * Regrouped whenever the zoom changes.
+ */
+export function TributeMarkers({
+  markers,
+}: {
+  markers: (TributeMarkerProps & { id: string | number })[];
+}) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  // Pixel spots at this zoom (independent of panning).
+  const points = markers.map((m) => map.project([m.position.lat, m.position.lng], zoom));
+  // Single-linkage groups: anyone within GROUP_PX of a member joins.
+  const group = markers.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < markers.length; i++)
+    for (let j = i + 1; j < markers.length; j++)
+      if (points[i]!.distanceTo(points[j]!) < GROUP_PX) group[root(i)] = root(j);
+  const groups = new Map<number, number[]>();
+  markers.forEach((_, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), i]));
+  const grouped = new Set([...groups.values()].filter((g) => g.length > 1).flat());
+  return (
+    <>
+      {markers.map(({ id, ...m }, i) => (
+        <TributeMarker key={id} {...m} dot={grouped.has(i)} />
+      ))}
+      {[...groups.values()]
+        .filter((g) => g.length > 1)
+        .map((g) => {
+          const members = g
+            .map((i) => ({ m: markers[i]!, p: points[i]! }))
+            .sort((a, b) => a.p.x - b.p.x);
+          const cx = members.reduce((sum, x) => sum + x.p.x, 0) / members.length;
+          const top = Math.min(...members.map((x) => x.p.y));
+          const center = map.unproject([cx, top], zoom);
+          return (
+            <Marker
+              key={`group-${members.map((x) => x.m.id).join('-')}`}
+              position={center}
+              icon={groupIcon(
+                members.map(({ m, p }) => ({
+                  ...m,
+                  state: tributeState(m.position, m.alive, m.me ?? false),
+                  dx: p.x - cx,
+                  dy: p.y - top,
+                })),
+              )}
+              zIndexOffset={2000}
+              interactive={false}
+            />
+          );
+        })}
+    </>
+  );
+}
+
+const FACE_PX = 28;
+const FACE_GAP = 4;
+/** Gap between the box and the highest dot. */
+const LIFT_PX = 30;
+
+/** The box of pictures above a group, anchored at its highest dot, with a line to each dot. */
+function groupIcon(
+  members: (TributeMarkerProps & { state: TributeState; dx: number; dy: number })[],
+) {
+  const width = members.length * FACE_PX + (members.length - 1) * FACE_GAP;
+  const left = -width / 2;
+  const bottom = -LIFT_PX;
+  const faceX = (i: number) => left + i * (FACE_PX + FACE_GAP) + FACE_PX / 2;
+  const lines = members
+    .map((m, i) => `<line x1="${faceX(i)}" y1="${bottom + 4}" x2="${m.dx}" y2="${m.dy}" />`)
+    .join('');
+  const faces = members
+    .map(
+      (m) =>
+        `<div class="${tributeClass(m.state, m.avatar ?? null, m.seenBy ?? null)}" title="${escapeHtml(m.name)}">${tributeFace(m.name, m.avatar ?? null)}</div>`,
+    )
+    .join('');
+  return L.divIcon({
+    className: 'tribute-group',
+    html: `<svg class="tribute-group-lines" width="1" height="1">${lines}</svg><div class="tribute-group-box" style="left:${left - 4}px;top:${bottom - FACE_PX - 4}px">${faces}</div>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
 export function TributeMarker({
   name,
   avatar = null,
@@ -351,6 +467,7 @@ export function TributeMarker({
   me = false,
   seenBy = null,
   onMove,
+  dot = false,
 }: {
   name: string;
   /** Profile picture URL: drawn in the circle instead of the initials. */
@@ -362,9 +479,10 @@ export function TributeMarker({
   seenBy?: 'tracker' | 'spycam' | null;
   /** Makes the marker draggable (test tool); called with where it was dropped. */
   onMove?: (point: LatLng) => void;
+  /** Just a small dot: the picture is in a group box above (see TributeMarkers). */
+  dot?: boolean;
 }) {
-  const stale = Date.now() - new Date(position.seenAt).getTime() > STALE_MS;
-  const state = !alive ? 'dead' : me ? 'me' : stale ? 'stale' : 'alive';
+  const state = tributeState(position, alive, me);
   return (
     <>
       {position.accuracyM !== null && position.accuracyM > 15 && (
@@ -376,7 +494,7 @@ export function TributeMarker({
       )}
       <Marker
         position={position}
-        icon={icons.tribute(name, state, avatar, seenBy)}
+        icon={dot ? icons.tributeDot(state, seenBy) : icons.tribute(name, state, avatar, seenBy)}
         zIndexOffset={1000}
         draggable={onMove !== undefined}
         eventHandlers={

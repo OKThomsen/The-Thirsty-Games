@@ -10,7 +10,7 @@ import {
   Cornucopia,
   FollowZone,
   Hazards,
-  TributeMarker,
+  TributeMarkers,
   AirstrikeTargets,
   Zone,
 } from '../components/GameMap';
@@ -161,19 +161,23 @@ export function LivePage() {
             strikes={game.airstrikes.filter((s) => s.status === 'scheduled')}
             hotspots={game.hotspots}
           />
-          {showPositions &&
-            game.tributes.map(
-              (t) =>
-                t.position && (
-                  <TributeMarker
-                    key={t.id}
-                    name={t.name}
-                    avatar={t.avatar}
-                    position={t.position}
-                    alive={t.alive}
-                  />
-                ),
-            )}
+          {showPositions && (
+            <TributeMarkers
+              markers={game.tributes.flatMap((t) =>
+                t.position
+                  ? [
+                      {
+                        id: t.id,
+                        name: t.name,
+                        avatar: t.avatar,
+                        position: t.position,
+                        alive: t.alive,
+                      },
+                    ]
+                  : [],
+              )}
+            />
+          )}
         </BaseMap>
         <aside className="live-left">
           <h1 className="title">{game.name}</h1>

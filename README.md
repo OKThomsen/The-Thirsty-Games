@@ -139,6 +139,12 @@ a place, order an **✈ airstrike** (delay 0 lands at once): everyone standing t
 items are destroyed and it becomes "Ruin of …", a place that no longer holds anything. Deaths stay
 secret until the fallen are announced.
 
+## Crowded maps
+
+When tributes stand so close that their circles would overlap (on the player, gamemaster and
+`/live` maps), each becomes a small dot at its real spot and their pictures sit in a box above,
+with a thin line from each picture down to its dot. Zooming in splits them apart again.
+
 ## Battles and the primary weapon
 
 Outside a fight, a player taps a weapon (or fists) in their inventory and **★ Make primary**. Every
