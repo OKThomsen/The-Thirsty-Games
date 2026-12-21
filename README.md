@@ -80,21 +80,23 @@ volume (`avatars/`) and only shown to people who are logged in.
 
 ## 📻 Radio, 💣 Mine and 📹 Spycam
 
-- **Radio** (used up): the player picks a place to call an airstrike on. The gamemaster gets a
+- **Radio** (used up): the player picks a bar (not a point of interest) to call an airstrike on. The gamemaster gets a
   banner on the game page: **✈ Confirm** (5 minutes, 8 damage, players warned, all adjustable
   under Settings…) or **Deny** (the caller hears either way).
 - **✈ Airstrike** (game page tool): the gamemaster can also order one on any place. Warned
   players get the news and see the target pulse red with a countdown; the gamemaster can call it
-  off before it lands. When it lands, everyone standing there loses the damage and the place
+  off before it lands. The strike zone is the place's own radius. When it lands, everyone standing there loses the damage and the place
   becomes a ruin (its items, mines and spycams gone).
 - **Mine** (used up): planted at the bar or point of interest the player is standing at. The next
   tribute to take loot there or leave an item there (the planter too) loses 4 HP; the planter
-  hears about it. The gamemaster and `/live` see 💣 above the place; players never do.
+  hears about it. The gamemaster and `/live` see 💣 above the place; of the players only the planter
+  and whoever scanned it do, until it goes off (from anywhere, like hearing the blast).
 - **Spycam** (used up): planted the same way. While another tribute's fresh position is at that
-  place, the planter sees them on their map (violet ring) and in a list. The gamemaster and
-  `/live` see 📹 above the place.
+  place, the planter sees them on their map (violet ring) and in a list. The gamemaster, `/live`
+  and the planter see 📹 above the place.
 - **Scanner** (used up): used at the bar or point of interest the player is standing at, it tells
-  them whether (and how many) mines are planted there, without setting anything off.
+  them whether (and how many) mines are planted there, without setting anything off; those mines
+  then show on their map too.
 
 ## Item chances and what players can see
 

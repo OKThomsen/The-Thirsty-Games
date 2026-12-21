@@ -158,7 +158,7 @@ export function AirstrikeTargets({
           <span key={`${s.hotspotId}-${i}`}>
             <Circle
               center={h}
-              radius={h.radiusM + 15}
+              radius={h.radiusM}
               interactive={false}
               pathOptions={{
                 color: '#ff3b30',

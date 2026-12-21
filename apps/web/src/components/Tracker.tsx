@@ -90,7 +90,8 @@ export function RadioPicker({
   onPick: (hotspotId: number) => void;
   onCancel: () => void;
 }) {
-  const choices = places.filter((p) => !p.ruined);
+  // Bars only: the Gamemakers can strike points of interest, a radio can't.
+  const choices = places.filter((p) => !p.ruined && p.kind === 'bar');
   const [chosen, setChosen] = useState<number | null>(null);
   return (
     <section className="card tracking-pick">
