@@ -22,3 +22,6 @@ Thumbs.db
 backups/
 *.dump
 apps/server/data/
+
+# Logins of the test copy of the app (scripts/test-env.sh)
+.test-env/

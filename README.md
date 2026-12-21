@@ -45,6 +45,14 @@ npm run dev:server            # API on :3000
 npm run dev:web               # Vite on :5173, proxies /api
 ```
 
+## A test copy
+
+`sh scripts/test-env.sh` runs a second, separate copy on <http://localhost:8101> (Compose project
+`thirsty-test`, its own database on 5434 and its own volumes) for trying changes without touching
+your own data. The first run makes a gamemaster `test_gm` and the dummy data; the logins are in
+`.test-env/credentials` (git-ignored). `sh scripts/test-env.sh down` stops it, `reset` deletes its
+data, anything else is passed to `docker compose` (e.g. `logs -f app`).
+
 ## Phones and GPS
 
 Browsers only share GPS on HTTPS (or `localhost`), so phones on your Wi-Fi opening
