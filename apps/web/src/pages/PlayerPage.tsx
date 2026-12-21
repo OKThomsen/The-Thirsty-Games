@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import {
   CACHE_VISIBLE_M,
+  MINE,
   distanceM,
   inSlot,
   insideCircle,
@@ -12,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { sessionKey, useLogout } from '../auth';
 import { AvatarPicker } from '../components/AvatarPicker';
-import { TrackerPicker, TrackingCard } from '../components/Tracker';
+import { RadioPicker, TrackerPicker, TrackingCard } from '../components/Tracker';
 import { FallenOverlay } from '../components/FallenOverlay';
 import {
   Bars,
@@ -23,6 +24,9 @@ import {
   Hazards,
   MapClick,
   TributeMarker,
+  AirstrikeTargets,
+  clock,
+  useNow,
   Zone,
 } from '../components/GameMap';
 import { LootPile } from '../components/BarLoot';
@@ -159,6 +163,22 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
     game !== null && game.status !== 'finished' && !test.active && alive,
   );
   const [picking, setPicking] = useState(false);
+  const [radioing, setRadioing] = useState(false);
+  const radio = useMutation({
+    mutationFn: (hotspotId: number) => api('/me/radio', { method: 'POST', body: { hotspotId } }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+      setRadioing(false);
+    },
+  });
+  const radioError =
+    radio.error instanceof ApiError
+      ? (radio.error.code && errorText[radio.error.code]) || 'Something went wrong.'
+      : radio.error
+        ? 'Something went wrong.'
+        : null;
+  const placeName = (id: number) => game?.hotspots.find((h) => h.id === id)?.name ?? 'the bar';
+  const strikeNow = useNow((data?.airstrikes?.length ?? 0) > 0);
   const track = useMutation({
     mutationFn: (tributeId: number) => api('/me/track', { method: 'POST', body: { tributeId } }),
     onSuccess: async () => {
@@ -218,10 +238,19 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         : null;
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
-      api<{ leftAt?: string | null; cache?: boolean }>(`/me/${path}`, { method: 'POST', body }),
+      api<{ leftAt?: string | null; cache?: boolean; mine?: number } | undefined>(`/me/${path}`, {
+        method: 'POST',
+        body,
+      }),
     onSuccess: (result, { path, body }) => {
       const item = (body as { item?: string }).item;
       if (path === 'take' && item) setNotice(`${itemIcon(item)} You took the ${itemName(item)}.`);
+      if (path === 'plant' && item)
+        setNotice(
+          item === MINE
+            ? `💣 Mine planted at ${placeName((body as { hotspotId: number }).hotspotId)}. The next one to touch the loot there gets hurt – you too.`
+            : `📹 Spycam planted at ${placeName((body as { hotspotId: number }).hotspotId)}. You see everyone who comes there.`,
+        );
       if (path === 'drop' && item) {
         setNotice(
           result?.leftAt
@@ -231,6 +260,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
               : `You threw away the ${itemName(item)}.`,
         );
       }
+      if (result?.mine) setNotice(`💣 A mine went off! You lost ${result.mine} HP.`);
       return refresh();
     },
     onMutate: () => setNotice(null),
@@ -375,9 +405,20 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             avatar={data.tracked.avatar}
             position={data.tracked.position}
             alive
-            tracked
+            seenBy="tracker"
           />
         )}
+        {data.spotted?.map((s) => (
+          <TributeMarker
+            key={s.id}
+            name={s.name}
+            avatar={s.avatar}
+            position={s.position}
+            alive
+            seenBy="spycam"
+          />
+        ))}
+        <AirstrikeTargets strikes={data.airstrikes ?? []} hotspots={game.hotspots} />
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
       {game.testMode && (
@@ -409,6 +450,39 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
       {actError && <p className="error">{actError}</p>}
       {notice && !actError && <p className="notice">{notice}</p>}
 
+      {(data.airstrikes ?? []).map((s) => {
+        const place = game.hotspots.find((h) => h.id === s.hotspotId);
+        const here = atBar?.id === s.hotspotId;
+        return (
+          <p key={s.hotspotId} className={`warning ${here ? '' : 'hazard'}`}>
+            ✈ Airstrike on {place?.name ?? 'a place'} in {clock(Date.parse(s.landsAt) - strikeNow)}
+            {here ? '. You are there – get out!' : '.'}
+          </p>
+        );
+      })}
+      {me.alive && (data.spotted?.length ?? 0) > 0 && (
+        <section className="card tracking">
+          <div>
+            <strong>📹 Your spycams see:</strong>
+            <ul className="plain small">
+              {data.spotted!.map((s) => (
+                <li key={s.id}>
+                  {s.name} at {game.hotspots.find((h) => h.id === s.hotspotId)?.name ?? '?'}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+      {me.alive && running && radioing && (
+        <RadioPicker
+          places={game.hotspots}
+          busy={radio.isPending}
+          error={radioError}
+          onPick={(hotspotId) => radio.mutate(hotspotId)}
+          onCancel={() => setRadioing(false)}
+        />
+      )}
       {me.alive && data.tracked && <TrackingCard tracked={data.tracked} />}
       {me.alive && running && picking && !data.tracked && (
         <TrackerPicker
@@ -506,6 +580,15 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             setPicking(true);
           }}
           tracking={data.tracked?.name ?? null}
+          onRadio={() => {
+            radio.reset();
+            setRadioing(true);
+          }}
+          onPlant={
+            atBar
+              ? (item) => act.mutate({ path: 'plant', body: { hotspotId: atBar.id, item } })
+              : undefined
+          }
         />
         <p className="muted small">
           {test.active ? 'Test location on (real GPS not sent)' : gpsStatus}

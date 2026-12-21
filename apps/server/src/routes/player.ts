@@ -4,6 +4,10 @@ import {
   STOCK_VISIBLE_M,
   slotOf,
   TRACKER,
+  RADIO,
+  MINE,
+  SPYCAM,
+  AIRSTRIKE_DAMAGE,
   takeItem,
   validDice,
   withoutItem,
@@ -14,7 +18,9 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import {
+  airstrikes,
   gameBattles,
+  gameEvents,
   gameCaches,
   gameHotspots,
   gamePhotos,
@@ -54,6 +60,20 @@ import { bumpStats, trackMovement } from '../games/stats.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { trackedBy, watchersOf } from '../games/tracker.js';
+import {
+  announcedAirstrikes,
+  plantAt,
+  setOffMine,
+  spottedBy,
+  spycamViewers,
+} from '../games/strikes.js';
+
+const hotspotBody = {
+  type: 'object',
+  required: ['hotspotId'],
+  additionalProperties: false,
+  properties: { hotspotId: { type: 'integer', minimum: 1 } },
+} as const;
 import { removeAvatar, replaceAvatar } from '../avatars.js';
 
 const itemBody = {
@@ -158,7 +178,8 @@ export const playerRoutes: FastifyPluginAsync<{
         cornucopia: game.cornucopia,
         // A point of interest's task shows only to those standing there, and what lies at a
         // place only to those near it (by their last position).
-        hotspots: hotspots.map(({ gameId: _, stock, ...h }) => {
+        // Mines and spycams stay hidden (the planter gets their own list below).
+        hotspots: hotspots.map(({ gameId: _, stock, mines: __, spycams: ___, ...h }) => {
           const spot = freshPosition(tribute);
           const here = spot !== null && atBar(spot, h);
           const last = positionOf(tribute);
@@ -191,6 +212,19 @@ export const playerRoutes: FastifyPluginAsync<{
       photoNeeded: await photosNeeded(db, tribute),
       // Who they follow with a tracker, and where that tribute was last seen.
       tracked: await trackedBy(db, tribute),
+      // Who their spycams see right now.
+      spotted: await spottedBy(db, game.id, tribute),
+      // Where they planted mines and spycams that are still there.
+      planted: {
+        mines: hotspots
+          .filter((h) => !h.ruined && h.mines.some((m) => m.tributeId === tribute.id))
+          .map((h) => h.id),
+        spycams: hotspots
+          .filter((h) => !h.ruined && h.spycams.some((c) => c.tributeId === tribute.id))
+          .map((h) => h.id),
+      },
+      // Airstrikes everyone was told about: the target and when it lands.
+      airstrikes: await announcedAirstrikes(db, game.id),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -229,6 +263,7 @@ export const playerRoutes: FastifyPluginAsync<{
       const seenAt = new Date();
       const { lat, lng } = request.body;
       const accuracyM = request.body.accuracyM ?? null;
+      const before = positionOf(tribute);
       await db
         .update(tributes)
         .set({
@@ -256,6 +291,14 @@ export const playerRoutes: FastifyPluginAsync<{
           seenAt: seenAt.toISOString(),
         },
         await watchersOf(db, tribute.id),
+      );
+      // Spycams that saw them before or see them now: their owners' view changes.
+      hub.refresh(
+        game.id,
+        await spycamViewers(db, game.id, tribute.id, [
+          { lat, lng, accuracyM },
+          ...(before ? [before] : []),
+        ]),
       );
       return reply.code(204).send();
     },
@@ -306,6 +349,102 @@ export const playerRoutes: FastifyPluginAsync<{
   );
 
   /**
+   * Calls in an airstrike on a place with the radio the player carries (it's used up). The
+   * gamemaster decides whether it comes, and when.
+   */
+  app.post<{ Body: { hotspotId: number } }>(
+    '/me/radio',
+    { schema: { body: hotspotBody } },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { tribute, game } = row;
+      const items = withoutItem(tribute.items, RADIO);
+      if (!items) return reply.code(400).send({ error: 'not_carried' });
+      const [place] = await db
+        .select()
+        .from(gameHotspots)
+        .where(and(eq(gameHotspots.id, request.body.hotspotId), eq(gameHotspots.gameId, game.id)));
+      if (!place) return reply.code(404).send({ error: 'not_found' });
+      if (place.ruined) return reply.code(409).send({ error: 'ruined' });
+      await db.transaction(async (tx) => {
+        await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        await tx.insert(airstrikes).values({
+          gameId: game.id,
+          hotspotId: place.id,
+          requestedBy: tribute.id,
+          status: 'requested',
+          damage: AIRSTRIKE_DAMAGE,
+        });
+        await tx.insert(gameEvents).values({
+          gameId: game.id,
+          tributeId: tribute.id,
+          kind: 'airstrike',
+          message: `📻 You called in an airstrike on ${place.name}. The Gamemakers will decide.`,
+        });
+      });
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * Plants a mine or a spycam at the bar or point of interest the player is standing at (the item
+   * is used up).
+   */
+  app.post<{ Body: { hotspotId: number; item: 'mine' | 'spycam' } }>(
+    '/me/plant',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['hotspotId', 'item'],
+          additionalProperties: false,
+          properties: {
+            hotspotId: { type: 'integer', minimum: 1 },
+            item: { type: 'string', enum: [MINE, SPYCAM] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { game } = row;
+      const { hotspotId, item } = request.body;
+      const result = await db.transaction(async (tx) => {
+        await lockGame(tx, game.id);
+        const [tribute] = await tx.select().from(tributes).where(eq(tributes.id, row.tribute.id));
+        const items = tribute && withoutItem(tribute.items, item);
+        if (!tribute || !items) return { error: 'not_carried' } as const;
+        const [bar] = await tx
+          .select()
+          .from(gameHotspots)
+          .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, game.id)));
+        if (!bar) return { error: 'not_found' } as const;
+        const where = barCheck(tribute, bar);
+        if (where) return { error: where } as const;
+        const now = new Date();
+        await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        await plantAt(tx, bar, item === MINE ? 'mines' : 'spycams', tribute.id, now);
+        await tx.insert(gameEvents).values({
+          gameId: game.id,
+          tributeId: tribute.id,
+          kind: item === MINE ? 'mine' : 'spycam',
+          message:
+            item === MINE
+              ? `💣 You planted a mine at ${bar.name}. The next one to touch the loot there gets hurt – you too.`
+              : `📹 You planted a spycam at ${bar.name}. You see everyone who comes there.`,
+        });
+        return { ok: true } as const;
+      });
+      if ('error' in result) return reply.code(409).send(result);
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
    * Takes an item from a bar the tribute is at, a cache they're next to, or the fallen they just
    * defeated. With no room, `swap` names a carried item of the same kind to leave there instead.
    */
@@ -347,6 +486,8 @@ export const playerRoutes: FastifyPluginAsync<{
 
         /** The pile to take from, and how to write it back. */
         let pile: string[];
+        /** The bar whose loot is touched: a mine there goes off. */
+        let touched: typeof gameHotspots.$inferSelect | null = null;
         let save: (items: string[]) => Promise<unknown>;
         if (hotspotId !== undefined) {
           const [bar] = await tx
@@ -359,6 +500,7 @@ export const playerRoutes: FastifyPluginAsync<{
           // Bars (a drink in hand) and points of interest open after a photo.
           if (await photoNeededAt(tx, tribute, bar)) return { error: 'photo_first' } as const;
           pile = bar.stock;
+          touched = bar;
           save = (stock) =>
             tx.update(gameHotspots).set({ stock }).where(eq(gameHotspots.id, bar.id));
         } else if (cacheId !== undefined) {
@@ -400,7 +542,8 @@ export const playerRoutes: FastifyPluginAsync<{
           .update(tributes)
           .set({ items, stats: bumpStats({ itemsTaken: 1 }) })
           .where(eq(tributes.id, tribute.id));
-        return { items };
+        const mine = touched ? await setOffMine(tx, tribute, touched, new Date()) : 0;
+        return { items, mine };
       });
       if ('error' in result) return reply.code(409).send(result);
       hub.gameChanged(game.id);
@@ -663,13 +806,22 @@ export const playerRoutes: FastifyPluginAsync<{
         if (!tribute || !items) return null;
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
         const spot = game.status === 'running' ? freshPosition(tribute) : null;
-        return (spot && (await leaveItems(tx, game.id, [request.body.item], spot))) || {};
+        const left: { bar?: string; barId?: number; cache?: number } =
+          (spot && (await leaveItems(tx, game.id, [request.body.item], spot))) || {};
+        // Leaving something at a bar touches its loot: a mine there goes off.
+        let mine = 0;
+        if (left.barId !== undefined) {
+          const [bar] = await tx.select().from(gameHotspots).where(eq(gameHotspots.id, left.barId));
+          if (bar) mine = await setOffMine(tx, tribute, bar, new Date());
+        }
+        return { ...left, mine };
       });
       if (!result) return reply.code(400).send({ error: 'not_carried' });
       hub.gameChanged(game.id);
       return {
-        leftAt: 'bar' in result ? result.bar : null,
-        cache: 'cache' in result,
+        leftAt: result.bar ?? null,
+        mine: result.mine,
+        cache: result.cache !== undefined,
         slot: slotOf(request.body.item),
       };
     },

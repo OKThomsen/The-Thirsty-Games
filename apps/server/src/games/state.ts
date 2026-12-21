@@ -14,6 +14,7 @@ import {
 } from '../db/schema.js';
 import { avatarUrl } from '../avatars.js';
 import { battlesOf } from './battles.js';
+import { airstrikesOf } from './strikes.js';
 import { tradesOf } from './trades.js';
 
 export interface TributePosition {
@@ -105,6 +106,7 @@ export async function gameState(db: Database, gameId: number) {
       position: positionOf(t),
     })),
     latestFallen: await latestFallen(db, gameId),
+    airstrikes: await airstrikesOf(db, gameId),
     news: news.map(eventOut),
     battles: await battlesOf(db, gameId),
     photos: (

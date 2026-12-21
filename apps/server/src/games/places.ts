@@ -64,7 +64,7 @@ export async function leaveItems(
   gameId: number,
   items: string[],
   spot: Spot,
-): Promise<{ bar: string } | { cache: number } | null> {
+): Promise<{ bar: string; barId: number } | { cache: number } | null> {
   if (items.length === 0) return null;
   const bars = await tx.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
   const bar = bars.find((b) => !b.ruined && atBar(spot, b));
@@ -74,7 +74,7 @@ export async function leaveItems(
       .update(gameHotspots)
       .set({ stock: sql`${gameHotspots.stock} || ${add}::jsonb` })
       .where(eq(gameHotspots.id, bar.id));
-    return { bar: bar.name };
+    return { bar: bar.name, barId: bar.id };
   }
   const caches = await tx.select().from(gameCaches).where(eq(gameCaches.gameId, gameId));
   const near = caches.find((c) => distanceM(spot, c) <= CACHE_MERGE_M);

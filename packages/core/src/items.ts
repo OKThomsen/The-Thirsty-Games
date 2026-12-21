@@ -89,10 +89,50 @@ export const ITEMS: readonly Item[] = [
       "Shows another tribute's location on your map until they're announced fallen. Kept after use.",
     heal: 0,
   },
+  {
+    key: 'radio',
+    icon: '📻',
+    kind: 'supply',
+    name: 'Radio',
+    description:
+      'Call in an airstrike on a bar. If the Gamemakers agree, it is flattened and everyone there gets hurt.',
+    heal: 0,
+  },
+  {
+    key: 'mine',
+    icon: '💣',
+    kind: 'supply',
+    name: 'Mine',
+    description:
+      'Plant it at the bar you are at. The next tribute to touch the loot there (you too) takes 4 damage.',
+    heal: 0,
+  },
+  {
+    key: 'spycam',
+    icon: '📹',
+    kind: 'supply',
+    name: 'Spycam',
+    description:
+      'Plant it at the bar you are at. You see every tribute who comes there, for as long as they stay.',
+    heal: 0,
+  },
 ];
 
 /** The item that lets its carrier follow another tribute on the map. */
 export const TRACKER = 'tracker';
+/** Calls in an airstrike on a place (the gamemaster confirms it). */
+export const RADIO = 'radio';
+/** Planted at a bar: hurts the next tribute who touches the loot there. */
+export const MINE = 'mine';
+/** Planted at a bar: shows its planter every tribute standing there. */
+export const SPYCAM = 'spycam';
+
+/** An airstrike lands this many minutes after the gamemaster confirms it (by default). */
+export const AIRSTRIKE_DELAY_MIN = 5;
+/** HP an airstrike takes from everyone at the place (by default). */
+export const AIRSTRIKE_DAMAGE = 8;
+/** HP a mine takes from whoever sets it off. */
+export const MINE_DAMAGE = 4;
 
 /** Fists are always available and never take a weapon slot. */
 export const DEFAULT_WEAPON = 'fists';

@@ -1,4 +1,14 @@
-import { BACKPACK_SLOTS, inSlot, itemByKey, MAX_WEAPONS, TRACKER, type Slot } from '@thirsty/core';
+import {
+  BACKPACK_SLOTS,
+  inSlot,
+  itemByKey,
+  MAX_WEAPONS,
+  TRACKER,
+  RADIO,
+  MINE,
+  SPYCAM,
+  type Slot,
+} from '@thirsty/core';
 import { useState } from 'react';
 import { describeItem, itemIcon, itemName } from '../format';
 
@@ -68,6 +78,8 @@ export function Inventory({
   onDrop,
   onTrack,
   tracking = null,
+  onRadio,
+  onPlant,
 }: {
   items: string[];
   alive: boolean;
@@ -81,6 +93,10 @@ export function Inventory({
   onTrack?: () => void;
   /** Who the tracker follows now (it can't pick someone else until they're announced fallen). */
   tracking?: string | null;
+  /** Using a radio: opens the airstrike picker. */
+  onRadio?: () => void;
+  /** Plants a mine or spycam at the place the player stands at; left out when not at one. */
+  onPlant?: (key: string) => void;
 }) {
   const [selected, setSelected] = useState<{ slot: Slot; index: number } | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
@@ -167,6 +183,32 @@ export function Inventory({
                   📡 Use
                 </button>
               )}
+              {canUse && key === RADIO && onRadio && (
+                <button
+                  className="primary small"
+                  onClick={() => {
+                    onRadio();
+                    done();
+                  }}
+                >
+                  📻 Call an airstrike
+                </button>
+              )}
+              {canUse &&
+                (key === MINE || key === SPYCAM) &&
+                (onPlant ? (
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      onPlant(key);
+                      done();
+                    }}
+                  >
+                    {item.icon} Plant at {atBar}
+                  </button>
+                ) : (
+                  <span className="muted small">Stand at a bar to plant it.</span>
+                ))}
               {key === TRACKER && tracking && (
                 <span className="muted small">Tracking {tracking}</span>
               )}

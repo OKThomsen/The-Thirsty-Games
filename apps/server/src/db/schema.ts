@@ -23,6 +23,12 @@ import type {
   ZoneShrink,
 } from '@thirsty/core';
 
+/** A mine or spycam: who planted it, and when. */
+export interface PlantedItem {
+  tributeId: number;
+  at: string;
+}
+
 /** A recap video attached to a game, stored in RECAPS_DIR. */
 export interface RecapVideo {
   file: string;
@@ -144,6 +150,10 @@ export const gameHotspots = pgTable(
     restockedAt: timestamp('restocked_at', { withTimezone: true }),
     /** Blown up by the gamemaster: "Ruin of …", holds nothing and is no longer a bar. */
     ruined: boolean('ruined').notNull().default(false),
+    /** Mines planted here, oldest first: the next tribute to touch the loot sets one off. */
+    mines: jsonb('mines').$type<PlantedItem[]>().notNull().default([]),
+    /** Spycams planted here: each shows its planter the tributes standing here. */
+    spycams: jsonb('spycams').$type<PlantedItem[]>().notNull().default([]),
   },
   (t) => [index('game_hotspots_game').on(t.gameId)],
 );
@@ -208,6 +218,9 @@ export const EVENT_KINDS = [
   'trade',
   'explosion',
   'tracker',
+  'airstrike',
+  'mine',
+  'spycam',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -391,6 +404,34 @@ export const gamePhotos = pgTable(
  * A fight filmed on a fighter's phone: uploaded in chunks while recording, joined and converted to
  * MP4 when done. Files live in PHOTOS_DIR/battles.
  */
+/**
+ * Airstrikes on places: asked for by a tribute with a radio (`requested`) or ordered by the
+ * gamemaster, `scheduled` to land at `landsAt`, then `landed`; or `denied` / `cancelled`.
+ */
+export const airstrikes = pgTable(
+  'airstrikes',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    hotspotId: integer('hotspot_id')
+      .notNull()
+      .references(() => gameHotspots.id, { onDelete: 'cascade' }),
+    /** The tribute whose radio asked for it; null when the gamemaster ordered it. */
+    requestedBy: integer('requested_by').references(() => tributes.id, { onDelete: 'set null' }),
+    status: text('status', {
+      enum: ['requested', 'scheduled', 'landed', 'denied', 'cancelled'],
+    }).notNull(),
+    damage: integer('damage').notNull(),
+    /** Players were told it is coming (and see the target and countdown). */
+    announced: boolean('announced').notNull().default(true),
+    landsAt: timestamp('lands_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('airstrikes_game').on(t.gameId)],
+);
+
 export const battleVideos = pgTable(
   'battle_videos',
   {

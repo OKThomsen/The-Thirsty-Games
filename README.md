@@ -78,6 +78,22 @@ gamemaster can set or remove anyone's picture and rename players under **Players
 change the picture from a tribute's **✎ Edit** on a game page. Pictures are kept in the `photos`
 volume (`avatars/`) and only shown to people who are logged in.
 
+## 📻 Radio, 💣 Mine and 📹 Spycam
+
+- **Radio** (used up): the player picks a place to call an airstrike on. The gamemaster gets a
+  banner on the game page: **✈ Confirm** (5 minutes, 8 damage, players warned, all adjustable
+  under Settings…) or **Deny** (the caller hears either way).
+- **✈ Airstrike** (game page tool): the gamemaster can also order one on any place. Warned
+  players get the news and see the target pulse red with a countdown; the gamemaster can call it
+  off before it lands. When it lands, everyone standing there loses the damage and the place
+  becomes a ruin (its items, mines and spycams gone).
+- **Mine** (used up): planted at the bar or point of interest the player is standing at. The next
+  tribute to take loot there or leave an item there (the planter too) loses 4 HP; the planter
+  hears about it. The gamemaster and `/live` see 💣 above the place; players never do.
+- **Spycam** (used up): planted the same way. While another tribute's fresh position is at that
+  place, the planter sees them on their map (violet ring) and in a list. The gamemaster and
+  `/live` see 📹 above the place.
+
 ## Item chances and what players can see
 
 In the arena editor, **🎲 Item chances for random loot** sets how likely each item is when a

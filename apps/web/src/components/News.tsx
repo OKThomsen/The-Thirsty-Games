@@ -13,6 +13,9 @@ const ICON: Record<GameEvent['kind'], string> = {
   trade: '🤝',
   explosion: '💥',
   tracker: '📡',
+  airstrike: '✈',
+  mine: '💣',
+  spycam: '📹',
 };
 
 /** A news feed, newest first. `names` labels private news with whose it is (gamemaster view). */

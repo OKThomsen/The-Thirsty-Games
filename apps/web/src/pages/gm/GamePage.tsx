@@ -13,6 +13,7 @@ import {
   Hazards,
   MapClick,
   TributeMarker,
+  AirstrikeTargets,
   Zone,
 } from '../../components/GameMap';
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
@@ -23,6 +24,7 @@ import { BattleVideos, NewBattleVideos } from './BattleVideos';
 import { RecapTool } from './RecapTool';
 import { PlacesTool, type Adding } from './PlacesTool';
 import { TributeEditor } from './TributeEditor';
+import { AirstrikeTool, RadioCalls } from './Airstrikes';
 import { AvatarPicker } from '../../components/AvatarPicker';
 import { HpBar } from '../../components/HpBar';
 import { MediaPreview } from '../../components/Media';
@@ -87,6 +89,7 @@ export function GamePage() {
       <aside className="editor-side">
         <h1 className="no-margin">{state.name}</h1>
         <NewBattleVideos state={state} act={action.mutate} />
+        <RadioCalls state={state} act={action.mutate} />
         <p>
           <span className={`badge status-${state.status}`}>{state.status}</span>{' '}
           <span className="muted">
@@ -181,6 +184,7 @@ export function GamePage() {
           <>
             <AirdropTool state={state} act={action.mutate} />
             <SponsorTool state={state} act={action.mutate} />
+            <AirstrikeTool state={state} act={action.mutate} />
             <HazardTool
               state={state}
               act={action.mutate}
@@ -522,6 +526,10 @@ export function GamePage() {
           />
         )}
         <Bars hotspots={state.hotspots} onSelect={setPlace} selected={place} />
+        <AirstrikeTargets
+          strikes={state.airstrikes.filter((s) => s.status === 'scheduled')}
+          hotspots={state.hotspots}
+        />
         <Caches caches={state.caches} />
         {state.tributes.map((t) => {
           // While moving tributes, ones with no position yet wait at the cornucopia to be dragged out.

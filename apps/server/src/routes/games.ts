@@ -28,6 +28,7 @@ import type { Database } from '../db/client.js';
 import {
   arenas,
   gamePhotos,
+  airstrikes,
   battleVideos,
   gameBattles,
   gameEvents,
@@ -39,11 +40,12 @@ import {
 } from '../db/schema.js';
 import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
-import { gameState, liveGameId } from '../games/state.js';
-import { bumpStats, trackMovement } from '../games/stats.js';
-import { atBar, freshPosition, lockGame } from '../games/places.js';
+import { gameState, liveGameId, positionOf } from '../games/state.js';
+import { trackMovement } from '../games/stats.js';
+import { lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
+import { explodePlace, landAirstrike, spycamViewers } from '../games/strikes.js';
 import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
 import { circleSchema, idParams, latLngSchema, lootChancesSchema } from './schemas.js';
 
@@ -833,57 +835,175 @@ export const gameRoutes: FastifyPluginAsync<{
           );
         if (!place) return { error: 'not_found', code: 404 } as const;
         if (place.ruined) return { error: 'ruined', code: 409 } as const;
-        const alive = await tx
-          .select()
-          .from(tributes)
-          .where(and(eq(tributes.gameId, gameId), eq(tributes.alive, true)));
-        const victims = alive.filter((t) => {
-          const spot = freshPosition(t, now.getTime());
-          return spot !== null && atBar(spot, place);
+        const result = await explodePlace(tx, gameId, place, damage, now, {
+          cause: 'explosion',
+          news: `💥 The Gamemakers blew up ${place.name}!`,
+          hurt: (lost) => `💥 ${place.name} exploded around you! You lost ${lost} HP.`,
         });
-        let killed = 0;
-        for (const t of victims) {
-          const hp = Math.max(0, t.hp - damage);
-          if (hp === 0) killed++;
-          await tx
-            .update(tributes)
-            .set({
-              hp,
-              stats: bumpStats({ hazardDamage: t.hp - hp }),
-              ...(hp === 0
-                ? {
-                    alive: false,
-                    diedAt: now,
-                    death: { cause: 'explosion' as const, detail: place.name },
-                  }
-                : {}),
-            })
-            .where(eq(tributes.id, t.id));
-        }
-        if (victims.length > 0) {
-          await tx.insert(gameEvents).values(
-            victims.map((t) => ({
-              gameId,
-              tributeId: t.id,
-              kind: 'damage' as const,
-              message: `💥 ${place.name} exploded around you! You lost ${Math.min(damage, t.hp)} HP.`,
-            })),
-          );
-        }
-        await tx
-          .update(gameHotspots)
-          .set({ ruined: true, name: `Ruin of ${place.name}`, stock: [], restockedAt: null })
-          .where(eq(gameHotspots.id, place.id));
-        await tx.insert(gameEvents).values({
-          gameId,
-          kind: 'explosion',
-          message: `💥 The Gamemakers blew up ${place.name}!`,
-        });
-        return { hit: victims.length, killed, code: 200 } as const;
+        return { ...result, code: 200 } as const;
       });
       if ('error' in result) return reply.code(result.code).send({ error: result.error });
       hub.gameChanged(gameId);
       return { hit: result.hit, killed: result.killed };
+    },
+  );
+
+  /**
+   * An airstrike on a place: lands after `delayMin` minutes (0: at once), taking `damage` HP from
+   * everyone there and flattening it. With `announce`, players hear it's coming and see the
+   * target. `requestId` confirms a tribute's radio call instead of ordering a new one.
+   */
+  app.post<{
+    Params: { id: number };
+    Body: {
+      hotspotId?: number;
+      requestId?: number;
+      delayMin: number;
+      damage: number;
+      announce: boolean;
+    };
+  }>(
+    '/games/:id/airstrikes',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['delayMin', 'damage', 'announce'],
+          additionalProperties: false,
+          properties: {
+            hotspotId: { type: 'integer', minimum: 1 },
+            requestId: { type: 'integer', minimum: 1 },
+            delayMin: { type: 'number', minimum: 0, maximum: 120 },
+            damage: { type: 'integer', minimum: 0, maximum: 100 },
+            announce: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const { requestId, delayMin, damage, announce } = request.body;
+      const now = new Date();
+      const landsAt = new Date(now.getTime() + delayMin * 60_000);
+      const result = await db.transaction(async (tx) => {
+        await lockGame(tx, gameId);
+        let hotspotId = request.body.hotspotId;
+        if (requestId !== undefined) {
+          const [asked] = await tx
+            .select()
+            .from(airstrikes)
+            .where(
+              and(
+                eq(airstrikes.id, requestId),
+                eq(airstrikes.gameId, gameId),
+                eq(airstrikes.status, 'requested'),
+              ),
+            );
+          if (!asked) return { error: 'not_found', code: 404 } as const;
+          hotspotId = asked.hotspotId;
+        }
+        if (hotspotId === undefined) return { error: 'bad_request', code: 400 } as const;
+        const [place] = await tx
+          .select()
+          .from(gameHotspots)
+          .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, gameId)));
+        if (!place) return { error: 'not_found', code: 404 } as const;
+        if (place.ruined) return { error: 'ruined', code: 409 } as const;
+        const values = { status: 'scheduled' as const, damage, announced: announce, landsAt };
+        const [strike] =
+          requestId !== undefined
+            ? await tx
+                .update(airstrikes)
+                .set(values)
+                .where(eq(airstrikes.id, requestId))
+                .returning()
+            : await tx
+                .insert(airstrikes)
+                .values({ gameId, hotspotId, ...values })
+                .returning();
+        if (strike!.requestedBy !== null) {
+          await tx.insert(gameEvents).values({
+            gameId,
+            tributeId: strike!.requestedBy,
+            kind: 'airstrike',
+            message: `📻 The Gamemakers answered your call: an airstrike is on its way to ${place.name}.`,
+          });
+        }
+        if (announce && delayMin > 0) {
+          const minutes = Math.round(delayMin);
+          await tx.insert(gameEvents).values({
+            gameId,
+            kind: 'airstrike',
+            message: `✈ Airstrike incoming at ${place.name}! It lands in ${minutes} minute${minutes === 1 ? '' : 's'}. Get clear.`,
+          });
+        }
+        if (delayMin === 0) await landAirstrike(tx, strike!, now);
+        return { id: strike!.id, code: 200 } as const;
+      });
+      if ('error' in result) return reply.code(result.code).send({ error: result.error });
+      hub.gameChanged(gameId);
+      return { id: result.id };
+    },
+  );
+
+  /**
+   * Turns down a tribute's radio call (`deny`) or calls off a scheduled airstrike (`cancel`;
+   * if players were told, they hear it's off).
+   */
+  app.post<{ Params: { id: number; strikeId: number; action: 'deny' | 'cancel' } }>(
+    '/games/:id/airstrikes/:strikeId/:action',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'strikeId', 'action'],
+          properties: {
+            id: { type: 'integer', minimum: 1 },
+            strikeId: { type: 'integer', minimum: 1 },
+            action: { type: 'string', enum: ['deny', 'cancel'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { id: gameId, strikeId, action } = request.params;
+      const from = action === 'deny' ? 'requested' : 'scheduled';
+      const [strike] = await db
+        .update(airstrikes)
+        .set({ status: action === 'deny' ? 'denied' : 'cancelled' })
+        .where(
+          and(
+            eq(airstrikes.id, strikeId),
+            eq(airstrikes.gameId, gameId),
+            eq(airstrikes.status, from),
+          ),
+        )
+        .returning();
+      if (!strike) return reply.code(404).send({ error: 'not_found' });
+      const [place] = await db
+        .select({ name: gameHotspots.name })
+        .from(gameHotspots)
+        .where(eq(gameHotspots.id, strike.hotspotId));
+      if (action === 'deny' && strike.requestedBy !== null) {
+        await db.insert(gameEvents).values({
+          gameId,
+          tributeId: strike.requestedBy,
+          kind: 'airstrike',
+          message: `📻 The Gamemakers turned down your airstrike on ${place?.name ?? 'that place'}.`,
+        });
+      }
+      if (action === 'cancel' && strike.announced) {
+        await db.insert(gameEvents).values({
+          gameId,
+          kind: 'airstrike',
+          message: `✈ The airstrike on ${place?.name ?? 'that place'} was called off.`,
+        });
+      }
+      hub.gameChanged(gameId);
+      return reply.code(204).send();
     },
   );
 
@@ -931,6 +1051,13 @@ export const gameRoutes: FastifyPluginAsync<{
       if (!game?.testMode) return reply.code(409).send({ error: 'not_test_mode' });
       const { lat, lng } = request.body;
       const seenAt = new Date();
+      const [old] = await db
+        .select()
+        .from(tributes)
+        .where(
+          and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)),
+        );
+      const before = old ? positionOf(old) : null;
       const [t] = await db
         .update(tributes)
         .set({
@@ -962,6 +1089,10 @@ export const gameRoutes: FastifyPluginAsync<{
           seenAt: seenAt.toISOString(),
         },
         await watchersOf(db, t.id),
+      );
+      hub.refresh(
+        t.gameId,
+        await spycamViewers(db, t.gameId, t.id, [{ lat, lng }, ...(before ? [before] : [])]),
       );
       return reply.code(204).send();
     },

@@ -75,3 +75,53 @@ export function TrackerPicker({
     </section>
   );
 }
+
+/** Using a radio: pick the place the airstrike should hit. The gamemaster decides. */
+export function RadioPicker({
+  places,
+  busy,
+  error,
+  onPick,
+  onCancel,
+}: {
+  places: { id: number; name: string; kind: 'bar' | 'poi'; ruined: boolean }[];
+  busy: boolean;
+  error: string | null;
+  onPick: (hotspotId: number) => void;
+  onCancel: () => void;
+}) {
+  const choices = places.filter((p) => !p.ruined);
+  const [chosen, setChosen] = useState<number | null>(null);
+  return (
+    <section className="card tracking-pick">
+      <h3>📻 Where should the airstrike hit?</h3>
+      <p className="muted small">
+        The Gamemakers decide whether it comes, and when. The radio is used up.
+      </p>
+      <div className="row">
+        <select
+          value={chosen ?? ''}
+          onChange={(e) => setChosen(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option value="">Choose a place…</option>
+          {choices.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.kind === 'poi' ? '📸' : '🍺'} {p.name}
+            </option>
+          ))}
+        </select>
+        <button
+          className="danger"
+          disabled={chosen === null || busy}
+          onClick={() => chosen !== null && onPick(chosen)}
+        >
+          Call it in
+        </button>
+        <button className="ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}

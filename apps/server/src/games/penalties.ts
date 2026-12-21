@@ -7,6 +7,7 @@ import type { LiveHub } from '../live.js';
 import { releaseExpiredSpoils } from './battles.js';
 import { hazardsOf } from './state.js';
 import { bumpStats } from './stats.js';
+import { landDueAirstrikes } from './strikes.js';
 
 /** How often the server checks who is outside the zone or in a hazard. */
 export const PENALTY_CHECK_MS = 15_000;
@@ -76,6 +77,9 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
   const timer = setInterval(() => {
     applyPenalties(db, hub).catch((error: unknown) =>
       log.error(error, 'Applying penalties failed'),
+    );
+    landDueAirstrikes(db, hub).catch((error: unknown) =>
+      log.error(error, 'Landing airstrikes failed'),
     );
     // The winner of a fight had their time to loot: leave the rest where the fight was.
     releaseExpiredSpoils(db)

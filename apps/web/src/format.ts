@@ -35,6 +35,7 @@ export const errorText: Record<string, string> = {
   no_trade: 'That trade is over.',
   not_available: 'That tribute can’t fight right now.',
   yourself: 'You can’t pick yourself.',
+  not_found: 'That place is gone.',
   already_tracking: 'Your tracker is already following someone.',
   not_trackable: 'That tribute can’t be tracked (announced fallen).',
   no_battle: 'That battle is over.',

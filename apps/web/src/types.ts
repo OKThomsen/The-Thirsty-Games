@@ -31,6 +31,36 @@ export interface GameHotspot {
   radiusM: number;
   /** Item keys lying at the bar. */
   stock: string[];
+  /** Gamemaster only: mines and spycams planted here (who, when). */
+  mines?: Planted[];
+  spycams?: Planted[];
+}
+
+/** A mine or spycam at a place. */
+export interface Planted {
+  tributeId: number;
+  at: string;
+}
+
+/** An airstrike asked for by radio, or on its way. */
+export interface Airstrike {
+  id: number;
+  hotspotId: number;
+  /** The tribute whose radio asked for it; null when the gamemaster ordered it. */
+  requestedBy: number | null;
+  status: 'requested' | 'scheduled';
+  damage: number;
+  announced: boolean;
+  landsAt: string | null;
+  createdAt: string;
+}
+
+/** A tribute seen on the map without knowing whether they live (tracker, spycam). */
+export interface Sighting {
+  id: number;
+  name: string;
+  avatar: string | null;
+  position: Position;
 }
 
 export type GameStatus = 'setup' | 'running' | 'finished';
@@ -52,7 +82,10 @@ export interface GameEvent {
     | 'battle'
     | 'trade'
     | 'explosion'
-    | 'tracker';
+    | 'tracker'
+    | 'airstrike'
+    | 'mine'
+    | 'spycam';
   tributeId: number | null;
   message: string | null;
   fallen: string[];
@@ -77,6 +110,8 @@ export interface GameState {
   zoneShrink: ZoneShrink | null;
   /** Item chances for random loot at bars and points of interest; null: the default table. */
   loot: LootChances | null;
+  /** Radio calls waiting for the gamemaster, and airstrikes on their way. */
+  airstrikes: Airstrike[];
   cornucopia: LatLng;
   startedAt: string | null;
   finishedAt: string | null;
@@ -196,6 +231,12 @@ export interface MyGame {
   photos?: { id: number; hotspotId: number; type: string }[];
   /** Places where a photo is asked for before the loot opens. */
   photoNeeded?: number[];
+  /** Who the player's spycams see now: tributes standing at those places. */
+  spotted?: (Sighting & { hotspotId: number })[];
+  /** Places where the player's mines and spycams are. */
+  planted?: { mines: number[]; spycams: number[] };
+  /** Airstrikes everyone was told about. */
+  airstrikes?: { hotspotId: number; landsAt: string }[];
   /** Who the player follows with a tracker (never whether they are alive). */
   tracked?: {
     id: number;

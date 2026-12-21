@@ -46,6 +46,10 @@ export function RecapPage() {
         return `Killed by ${p.death.detail ?? 'a hazard'}`;
       case 'explosion':
         return `Blown up at ${p.death.detail ?? 'a bar'}`;
+      case 'airstrike':
+        return `Killed in the airstrike on ${p.death.detail ?? 'a bar'}`;
+      case 'mine':
+        return `Stepped on a mine at ${p.death.detail ?? 'a bar'}`;
       case 'gamemaker':
         return 'Taken out by the Gamemakers';
       default:

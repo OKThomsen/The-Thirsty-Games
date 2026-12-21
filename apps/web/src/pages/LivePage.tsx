@@ -11,6 +11,7 @@ import {
   FollowZone,
   Hazards,
   TributeMarker,
+  AirstrikeTargets,
   Zone,
 } from '../components/GameMap';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
@@ -154,6 +155,10 @@ export function LivePage() {
           <Hazards hazards={game.hazards} />
           <Cornucopia position={game.cornucopia} />
           <Bars hotspots={game.hotspots} />
+          <AirstrikeTargets
+            strikes={game.airstrikes.filter((s) => s.status === 'scheduled')}
+            hotspots={game.hotspots}
+          />
           {showPositions &&
             game.tributes.map(
               (t) =>

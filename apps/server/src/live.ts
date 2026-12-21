@@ -49,6 +49,12 @@ export class LiveHub {
     this.send(() => true, { type: 'game', gameId });
   }
 
+  /** Only these users refetch the game (what their spycams see changed). */
+  refresh(gameId: number, userIds: number[]) {
+    if (userIds.length === 0) return;
+    this.send((a) => a.kind === 'user' && userIds.includes(a.userId), { type: 'game', gameId });
+  }
+
   /** The list of games changed (gamemasters only care). */
   gamesChanged() {
     this.send((a) => a.kind === 'gamemaster', { type: 'games' });

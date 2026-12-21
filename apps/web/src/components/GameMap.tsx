@@ -2,7 +2,7 @@ import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
 import { BAR_PHOTO_TASK, ODENSE } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Circle,
   MapContainer,
@@ -100,14 +100,85 @@ const icon = (className: string, html: string, size = 30) =>
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** "📦 +3" above a place: how many items lie there. */
-const stockBadge = (count: number) =>
+const times = (icon: string, n: number) => (n === 0 ? '' : ` ${icon}${n > 1 ? n : ''}`);
+
+/**
+ * "📦 +3 💣 📹" above a place: how many items lie there, and (gamemaster) the mines and spycams
+ * planted there.
+ */
+const stockBadge = (count: number | null, mines: number, cams: number) =>
   L.divIcon({
     className: `stock-badge${count === 0 ? ' empty' : ''}`,
-    html: `<span>📦 +${count}</span>`,
-    iconSize: [64, 20],
-    iconAnchor: [32, 38],
+    html: `<span>${count === null ? '' : `📦 +${count}`}${times('💣', mines)}${times('📹', cams)}</span>`,
+    iconSize: [110, 20],
+    iconAnchor: [55, 38],
   });
+
+/** "✈ 4:12" under a place an airstrike is heading for. */
+const strikeLabel = (text: string) =>
+  L.divIcon({
+    className: 'strike-label',
+    html: `<span>✈ ${text}</span>`,
+    iconSize: [80, 20],
+    iconAnchor: [40, -18],
+  });
+
+/** Re-renders every second while `active`: for countdowns. */
+export function useNow(active = true) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/** "4:12" */
+export const clock = (ms: number) => {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+/** Places an airstrike is heading for: a pulsing red ring and a countdown. */
+export function AirstrikeTargets({
+  strikes,
+  hotspots,
+}: {
+  strikes: { hotspotId: number; landsAt: string | null }[];
+  hotspots: { id: number; lat: number; lng: number; radiusM: number }[];
+}) {
+  const now = useNow(strikes.length > 0);
+  return (
+    <>
+      {strikes.map((s, i) => {
+        const h = hotspots.find((x) => x.id === s.hotspotId);
+        if (!h || !s.landsAt) return null;
+        return (
+          <span key={`${s.hotspotId}-${i}`}>
+            <Circle
+              center={h}
+              radius={h.radiusM + 15}
+              interactive={false}
+              pathOptions={{
+                color: '#ff3b30',
+                weight: 3,
+                dashArray: '6 6',
+                fillOpacity: 0.18,
+                className: 'airstrike-zone',
+              }}
+            />
+            <Marker
+              position={h}
+              icon={strikeLabel(clock(Date.parse(s.landsAt) - now))}
+              interactive={false}
+            />
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 export const icons = {
   bar: icon('pin-bar', '🍺'),
@@ -120,10 +191,10 @@ export const icons = {
     name: string,
     state: 'alive' | 'dead' | 'stale' | 'me',
     avatar: string | null = null,
-    tracked = false,
+    seenBy: 'tracker' | 'spycam' | null = null,
   ) =>
     L.divIcon({
-      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}${tracked ? ' pin-tracked' : ''}`,
+      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}${seenBy === 'tracker' ? ' pin-tracked' : seenBy === 'spycam' ? ' pin-spotted' : ''}`,
       html: avatar
         ? `<span><img src="${escapeHtml(avatar)}" alt=""></span>`
         : `<span>${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`,
@@ -175,6 +246,8 @@ export function Bars({
     stock?: string[];
     task?: string | null;
     ruined?: boolean;
+    mines?: unknown[];
+    spycams?: unknown[];
   }[];
 }) {
   return (
@@ -191,9 +264,18 @@ export function Bars({
             }}
           />
           {/* The gamemaster and /live see every place's count; players only those near them. */}
-          {h.stock !== undefined && !h.ruined && (
-            <Marker position={h} icon={stockBadge(h.stock.length)} interactive={false} />
-          )}
+          {!h.ruined &&
+            (h.stock !== undefined || (h.mines?.length ?? 0) + (h.spycams?.length ?? 0) > 0) && (
+              <Marker
+                position={h}
+                icon={stockBadge(
+                  h.stock?.length ?? null,
+                  h.mines?.length ?? 0,
+                  h.spycams?.length ?? 0,
+                )}
+                interactive={false}
+              />
+            )}
           <Marker
             position={h}
             icon={h.ruined ? icons.ruin : h.kind === 'poi' ? icons.poi : icons.bar}
@@ -267,7 +349,7 @@ export function TributeMarker({
   position,
   alive,
   me = false,
-  tracked = false,
+  seenBy = null,
   onMove,
 }: {
   name: string;
@@ -277,7 +359,7 @@ export function TributeMarker({
   alive: boolean;
   me?: boolean;
   /** The tribute the player follows with a tracker: an amber ring and a 📡 in the tooltip. */
-  tracked?: boolean;
+  seenBy?: 'tracker' | 'spycam' | null;
   /** Makes the marker draggable (test tool); called with where it was dropped. */
   onMove?: (point: LatLng) => void;
 }) {
@@ -294,7 +376,7 @@ export function TributeMarker({
       )}
       <Marker
         position={position}
-        icon={icons.tribute(name, state, avatar, tracked)}
+        icon={icons.tribute(name, state, avatar, seenBy)}
         zIndexOffset={1000}
         draggable={onMove !== undefined}
         eventHandlers={
@@ -309,7 +391,7 @@ export function TributeMarker({
         }
       >
         <Tooltip direction="top" offset={[0, -14]}>
-          {tracked && '📡 '}
+          {seenBy === 'tracker' ? '📡 ' : seenBy === 'spycam' ? '📹 ' : ''}
           {name} · {timeAgo(position.seenAt)}
           {position.battery !== null && ` · 🔋${position.battery}%`}
         </Tooltip>

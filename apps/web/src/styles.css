@@ -1816,3 +1816,47 @@ table.stats tr.survivor td {
 .loot-table tr.off td:first-child {
   color: var(--muted);
 }
+
+/* Airstrikes */
+.airstrike-zone {
+  animation: strike-pulse 1.2s ease-in-out infinite;
+}
+@keyframes strike-pulse {
+  50% {
+    fill-opacity: 0.35;
+    stroke-width: 5;
+  }
+}
+.strike-label {
+  display: grid !important;
+  place-content: center;
+  pointer-events: none;
+}
+.strike-label span {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: #3b1d1d;
+  border: 1px solid #ff3b30;
+  color: #ffb4ae;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.radio-call {
+  border-color: #ff3b30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.pin-spotted span {
+  border-color: #a274e0;
+  box-shadow: 0 0 0 3px rgba(162, 116, 224, 0.45);
+}
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0.2rem 0 0;
+}
