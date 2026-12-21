@@ -1,5 +1,12 @@
-import { describeHit, DEFAULT_WEAPON, FLEE_TARGET, itemByKey, type Weapon } from '@thirsty/core';
-import { useState } from 'react';
+import {
+  describeHit,
+  DEFAULT_WEAPON,
+  FLEE_TARGET,
+  itemByKey,
+  speedEdge,
+  type Weapon,
+} from '@thirsty/core';
+import { Fragment, useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { BattleFighter, BattleLogEntry, MyBattle, Side } from '../types';
 import { LootPile } from './BarLoot';
@@ -53,6 +60,7 @@ const rollText = (dice: number[]) =>
 export type BattleInput =
   | { action: 'accept' | 'cancel' }
   | { action: 'weapon'; side: Side; weapon: string }
+  | { action: 'ready'; side: Side }
   | { action: 'strike' | 'flee'; dice: [number, number]; step: number };
 
 /** What happened, newest first, in plain words. */
@@ -93,26 +101,32 @@ function FighterSide({
   role,
   isMe,
   turn,
+  choosing,
   forfeit,
   dice,
   busy,
   onWeapon,
+  onReady,
   onRoll,
 }: {
   fighter: BattleFighter;
   role: string;
   isMe: boolean;
   turn: boolean;
+  /** Between rounds: weapons can be picked, then confirmed. */
+  choosing: boolean;
   forfeit: boolean;
   dice: number[];
   busy: boolean;
   onWeapon: (key: string) => void;
+  onReady: () => void;
   onRoll: (action: 'strike' | 'flee') => void;
 }) {
   const held = weapon(fighter.weapon);
   const ready = dice.length === 2;
+  const lit = turn || (choosing && !fighter.ready);
   return (
-    <section className={`duel-side ${turn ? 'turn' : 'waiting'}`}>
+    <section className={`duel-side ${lit ? 'turn' : 'waiting'}`}>
       <div className="duel-weapons">
         {fighter.weapons.map((key) => {
           const w = weapon(key);
@@ -120,7 +134,8 @@ function FighterSide({
             <button
               key={key}
               className={`duel-weapon ${key === fighter.weapon ? 'selected' : ''}`}
-              disabled={busy}
+              // Weapons stay put during a round: they change between rounds.
+              disabled={busy || !choosing || (key !== fighter.weapon && fighter.ready)}
               onClick={() => key !== fighter.weapon && onWeapon(key)}
             >
               <span className="duel-weapon-icon">{w.icon}</span>
@@ -153,6 +168,14 @@ function FighterSide({
           </button>
         </div>
       )}
+      {choosing &&
+        (fighter.ready ? (
+          <p className="duel-ready">✓ {held.name} confirmed</p>
+        ) : (
+          <button className="primary" disabled={busy} onClick={onReady}>
+            ✓ Confirm {held.icon} {held.name}
+          </button>
+        ))}
       {forfeit && !turn && <p className="muted small">Lost this round’s strike trying to flee.</p>}
     </section>
   );
@@ -274,34 +297,56 @@ export function BattleScreen({
         </>
       );
   } else {
+    const choosing = battle.turn === null;
+    const edge = speedEdge(weapon(battle.attacker.weapon), weapon(battle.defender.weapon));
     body = (
       <>
         <p className="duel-round">
           Round {battle.round}
+          {choosing
+            ? ' · pick your weapons, then confirm'
+            : battle.round === 1
+              ? ' · primary weapons'
+              : ''}
           {battle.turn && (
             <> · {name(battle.turn) === 'You' ? 'your' : `${name(battle.turn)}’s`} strike</>
           )}
         </p>
-        <DicePad dice={dice} onChange={setDice} />
+        {!choosing && <DicePad dice={dice} onChange={setDice} />}
         <div className="duel">
           {(['attacker', 'defender'] as const).map((s) => (
-            <FighterSide
-              key={s}
-              fighter={fighterOf(s)}
-              role={s === 'attacker' ? 'Challenger' : 'Challenged'}
-              isMe={s === side}
-              turn={battle.turn === s}
-              forfeit={battle.forfeit === s}
-              dice={dice}
-              busy={busy}
-              onWeapon={(key) => onAct({ action: 'weapon', side: s, weapon: key })}
-              onRoll={send}
-            />
+            <Fragment key={s}>
+              {s === 'defender' && (
+                // Who strikes first with the weapons picked now, and by how much speed.
+                <div className={`duel-speed ${edge.first}${choosing ? ' choosing' : ''}`}>
+                  <span className="duel-speed-arrow">{edge.first === 'attacker' ? '◀' : '▶'}</span>
+                  <strong>⚡+{edge.by}</strong>
+                  <span className="small">
+                    {name(edge.first)} {name(edge.first) === 'You' ? 'strike' : 'strikes'} first
+                    {edge.by === 0 && ' (tie: the challenger)'}
+                  </span>
+                </div>
+              )}
+              <FighterSide
+                fighter={fighterOf(s)}
+                role={s === 'attacker' ? 'Challenger' : 'Challenged'}
+                isMe={s === side}
+                turn={battle.turn === s}
+                choosing={choosing}
+                forfeit={battle.forfeit === s}
+                dice={dice}
+                busy={busy}
+                onWeapon={(key) => onAct({ action: 'weapon', side: s, weapon: key })}
+                onReady={() => onAct({ action: 'ready', side: s })}
+                onRoll={send}
+              />
+            </Fragment>
           ))}
         </div>
         <p className="muted small">
-          Roll two real dice and tap what they show; either phone can tap in either roll. Weapons
-          stay picked between rounds, and the faster one strikes first.
+          {choosing
+            ? 'Both pick a weapon for this round and confirm. The faster weapon strikes first: switching to a faster one after striking last can mean two strikes in a row. Any change means both confirm again.'
+            : 'Roll two real dice and tap what they show; either phone can tap in either roll. Round 1 is fought with the primary weapons; after each round, both pick again.'}
         </p>
       </>
     );

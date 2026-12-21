@@ -30,8 +30,12 @@ type Tribute = typeof tributes.$inferSelect;
 export type BattleAction =
   | { kind: 'accept' }
   | { kind: 'cancel' }
-  /** Either phone may set either fighter's weapon: one phone can run the whole fight. */
+  /**
+   * Between rounds, either phone may set and confirm either fighter's weapon for the next round:
+   * one phone can run the whole fight.
+   */
   | { kind: 'weapon'; side: Side; weapon: string }
+  | { kind: 'ready'; side: Side }
   /** `step`: the log length the roll was meant for, so a roll tapped in on both phones counts once. */
   | { kind: 'strike'; dice: Dice; step: number }
   | { kind: 'flee'; dice: Dice; step: number }
@@ -149,22 +153,16 @@ export async function act(
       );
       return first === forfeit ? { turn: other(first), strikes: 1 } : { turn: first, strikes: 0 };
     };
-    /** Both fighters' weapons as they begin fighting: what they carry first. */
+    /** Both fighters' weapons as they begin fighting: their primary weapons. */
     const armed = () => ({
-      attackerWeapon: startingWeapon(fighter('attacker').items),
-      defenderWeapon: startingWeapon(fighter('defender').items),
+      attackerWeapon: startingWeapon(fighter('attacker').items, fighter('attacker').primaryWeapon),
+      defenderWeapon: startingWeapon(fighter('defender').items, fighter('defender').primaryWeapon),
     });
-    // A battle from before weapons were kept between rounds: arm both and pick the first striker.
-    const b =
-      row.status === 'active' && row.turn === null
-        ? (() => {
-            const w = {
-              attackerWeapon: row.attackerWeapon ?? armed().attackerWeapon,
-              defenderWeapon: row.defenderWeapon ?? armed().defenderWeapon,
-            };
-            return { ...row, ...w, ...roundStart(w.attackerWeapon, w.defenderWeapon, row.forfeit) };
-          })()
-        : row;
+    const b = row;
+    const weapons = {
+      attackerWeapon: b.attackerWeapon ?? armed().attackerWeapon,
+      defenderWeapon: b.defenderWeapon ?? armed().defenderWeapon,
+    };
     const now = new Date();
     const log = [...b.log];
     const entry = (e: Omit<BattleLogEntry, 'at' | 'round'>) =>
@@ -181,12 +179,15 @@ export async function act(
       const strikes = b.strikes + 1;
       const next = other(by);
       if (strikes >= 2 || next === b.forfeit) {
-        // A new round with the same weapons: the faster strikes first.
+        // The round is over: both pick and confirm their weapons for the next one.
         change = {
           ...change,
           round: b.round + 1,
           forfeit: null,
-          ...roundStart(b.attackerWeapon!, b.defenderWeapon!, null),
+          turn: null,
+          strikes: 0,
+          attackerReady: false,
+          defenderReady: false,
         };
       } else {
         change = { ...change, strikes, turn: next };
@@ -214,16 +215,32 @@ export async function act(
       }
       case 'weapon': {
         if (actor === 'gamemaster') return 'not_your_turn';
-        if (b.status !== 'active') return 'wrong_phase';
+        // Weapons change only between rounds: round 1 is fought with the primary weapons.
+        if (b.status !== 'active' || b.turn !== null) return 'wrong_phase';
         if (!weaponChoices(fighter(action.side).items).includes(action.weapon)) {
           return 'not_carried';
         }
-        const attackerWeapon = action.side === 'attacker' ? action.weapon : b.attackerWeapon!;
-        const defenderWeapon = action.side === 'defender' ? action.weapon : b.defenderWeapon!;
-        change = { attackerWeapon, defenderWeapon };
-        // Before the round's first strike, the weapons decide who goes first.
-        if (b.log.every((e) => e.round !== b.round)) {
-          change = { ...change, ...roundStart(attackerWeapon, defenderWeapon, b.forfeit) };
+        // Any change can change who strikes first: both confirm again.
+        change = {
+          ...weapons,
+          [action.side === 'attacker' ? 'attackerWeapon' : 'defenderWeapon']: action.weapon,
+          attackerReady: false,
+          defenderReady: false,
+        };
+        break;
+      }
+      case 'ready': {
+        if (actor === 'gamemaster') return 'not_your_turn';
+        if (b.status !== 'active' || b.turn !== null) return 'wrong_phase';
+        const attackerReady = b.attackerReady || action.side === 'attacker';
+        const defenderReady = b.defenderReady || action.side === 'defender';
+        change = { ...weapons, attackerReady, defenderReady };
+        // Both confirmed: the round starts, the faster weapon first.
+        if (attackerReady && defenderReady) {
+          change = {
+            ...change,
+            ...roundStart(weapons.attackerWeapon, weapons.defenderWeapon, null),
+          };
         }
         break;
       }
@@ -297,19 +314,9 @@ export async function act(
       }
     }
 
-    // An old battle picked up by a strike or flee: save the weapons and turn it was given.
-    const upgraded =
-      b !== row
-        ? {
-            attackerWeapon: b.attackerWeapon,
-            defenderWeapon: b.defenderWeapon,
-            turn: b.turn,
-            strikes: b.strikes,
-          }
-        : {};
     const [updated] = await tx
       .update(gameBattles)
-      .set({ ...upgraded, ...change, log })
+      .set({ ...change, log })
       .where(eq(gameBattles.id, b.id))
       .returning();
     if (updated!.status === 'ended') await battleNews(tx, updated!, fighters);
@@ -430,13 +437,16 @@ export async function myBattle(db: Database, gameId: number, me: Tribute) {
     );
     const items = found?.tribute.items ?? [];
     const key = side === 'attacker' ? b.attackerWeapon : b.defenderWeapon;
+    const primary = found?.tribute.primaryWeapon ?? null;
     return {
       name: found?.name ?? '?',
       hp: found?.tribute.hp ?? 0,
       maxHp: found?.tribute.maxHp ?? 0,
       // What they hold (fists if it's gone from their hands), and what they could switch to.
-      weapon: weaponFor(key ?? startingWeapon(items), items).key,
+      weapon: weaponFor(key ?? startingWeapon(items, primary), items).key,
       weapons: weaponChoices(items),
+      // Between rounds: whether this side has confirmed its weapon for the next round.
+      ready: side === 'attacker' ? b.attackerReady : b.defenderReady,
     };
   };
   return {

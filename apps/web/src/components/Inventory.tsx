@@ -8,6 +8,7 @@ import {
   MINE,
   SPYCAM,
   SCANNER,
+  DEFAULT_WEAPON,
   type Slot,
 } from '@thirsty/core';
 import { useState } from 'react';
@@ -45,11 +46,13 @@ function SlotRow({
   size,
   selected,
   onSelect,
+  badgeOf,
 }: {
   items: string[];
   size: number;
   selected: number | null;
   onSelect: (index: number) => void;
+  badgeOf?: (key: string) => string | undefined;
 }) {
   return (
     <div className="tiles">
@@ -60,6 +63,7 @@ function SlotRow({
           itemKey={items[i] ?? null}
           selected={selected === i}
           onClick={() => onSelect(i)}
+          badge={items[i] !== undefined ? badgeOf?.(items[i]!) : undefined}
         />
       ))}
     </div>
@@ -82,6 +86,8 @@ export function Inventory({
   onRadio,
   onPlant,
   onScan,
+  primary,
+  onPrimary,
 }: {
   items: string[];
   alive: boolean;
@@ -101,12 +107,22 @@ export function Inventory({
   onPlant?: (key: string) => void;
   /** Scans the place the player stands at for mines; left out when not at one. */
   onScan?: () => void;
+  /** The weapon the player starts battles with. */
+  primary?: string;
+  /** Makes a weapon (or fists) the primary one; left out mid-battle. */
+  onPrimary?: (key: string) => void;
 }) {
   const [selected, setSelected] = useState<{ slot: Slot; index: number } | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
   const hands = inSlot(items, 'hands');
   const backpack = inSlot(items, 'backpack');
-  const key = selected ? (selected.slot === 'hands' ? hands : backpack)[selected.index] : undefined;
+  // Index -1 in the hands: the fists.
+  const key = !selected
+    ? undefined
+    : selected.index === -1
+      ? DEFAULT_WEAPON
+      : (selected.slot === 'hands' ? hands : backpack)[selected.index];
+  const star = (k: string) => (k === primary ? '★ primary' : undefined);
   const item = key ? itemByKey(key) : undefined;
   const select = (slot: Slot, index: number) => {
     setConfirmDrop(false);
@@ -132,13 +148,22 @@ export function Inventory({
           </span>
         </h3>
         <div className="tiles">
-          <ItemTile itemKey="fists" badge="always" onClick={() => setSelected(null)} />
+          <ItemTile
+            itemKey={DEFAULT_WEAPON}
+            badge={star(DEFAULT_WEAPON) ?? 'always'}
+            selected={selected?.index === -1}
+            onClick={() => {
+              setConfirmDrop(false);
+              setSelected(selected?.index === -1 ? null : { slot: 'hands', index: -1 });
+            }}
+          />
         </div>
         <SlotRow
           items={hands}
           size={MAX_WEAPONS}
           selected={selected?.slot === 'hands' ? selected.index : null}
           onSelect={(i) => select('hands', i)}
+          badgeOf={star}
         />
       </div>
       <div className="inv-section">
@@ -165,6 +190,23 @@ export function Inventory({
           </div>
           {alive && (
             <div className="row">
+              {item.kind === 'weapon' &&
+                onPrimary &&
+                (key === primary ? (
+                  <span className="muted small">
+                    ★ Your primary weapon: you start every fight with it.
+                  </span>
+                ) : (
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      onPrimary(key);
+                      done();
+                    }}
+                  >
+                    ★ Make primary
+                  </button>
+                ))}
               {canUse && item.kind === 'supply' && item.heal > 0 && (
                 <button
                   className="primary small"
@@ -231,7 +273,7 @@ export function Inventory({
               {key === TRACKER && tracking && (
                 <span className="muted small">Tracking {tracking}</span>
               )}
-              {confirmDrop ? (
+              {key === DEFAULT_WEAPON ? null : confirmDrop ? (
                 <>
                   <button
                     className="danger small"

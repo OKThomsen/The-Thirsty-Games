@@ -247,6 +247,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
       ),
     onSuccess: (result, { path, body }) => {
       const item = (body as { item?: string }).item;
+      const weapon = (body as { weapon?: string }).weapon;
+      if (path === 'primary' && weapon)
+        setNotice(
+          `★ ${itemIcon(weapon)} ${itemName(weapon)} is your primary weapon: you start every fight with it.`,
+        );
       if (path === 'take' && item) setNotice(`${itemIcon(item)} You took the ${itemName(item)}.`);
       if (path === 'plant' && item)
         setNotice(
@@ -595,6 +600,12 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             radio.reset();
             setRadioing(true);
           }}
+          primary={me.primaryWeapon}
+          onPrimary={
+            battle && battle.status !== 'ended'
+              ? undefined
+              : (weapon) => act.mutate({ path: 'primary', body: { weapon } })
+          }
           onScan={
             atBar ? () => act.mutate({ path: 'scan', body: { hotspotId: atBar.id } }) : undefined
           }

@@ -120,6 +120,13 @@
       "when": 1797856475210,
       "tag": "0016_radio_mine_spycam",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797858760115,
+      "tag": "0017_primary_weapon",
+      "breakpoints": true
     }
   ]
 }

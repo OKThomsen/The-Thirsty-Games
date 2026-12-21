@@ -4,6 +4,7 @@ import {
   firstStriker,
   fleeSucceeds,
   isHit,
+  speedEdge,
   startingWeapon,
   validDice,
   weaponChoices,
@@ -34,6 +35,12 @@ describe('battle rules', () => {
   it('starts with the first carried weapon and offers fists too', () => {
     expect(startingWeapon(['bread', 'sword', 'knife'])).toBe('sword');
     expect(startingWeapon(['bread'])).toBe('fists');
+    // The primary weapon, while it is still carried.
+    expect(startingWeapon(['sword', 'knife'], 'knife')).toBe('knife');
+    expect(startingWeapon(['sword', 'knife'], 'fists')).toBe('fists');
+    expect(startingWeapon(['sword'], 'knife')).toBe('sword');
+    expect(speedEdge(weapon('trident'), weapon('sword'))).toEqual({ first: 'defender', by: 2 });
+    expect(speedEdge(weapon('knife'), weapon('sword'))).toEqual({ first: 'attacker', by: 1 });
     expect(weaponChoices(['knife', 'bread', 'knife'])).toEqual(['fists', 'knife']);
   });
 

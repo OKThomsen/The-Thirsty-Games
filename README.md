@@ -132,10 +132,19 @@ players standing there. Every photo is kept.
 
 On a game page, **🍺 Bars and points of interest** lets the gamemaster add places on the map (3
 random items each; players hear about new ones while the game runs), click one on the map to
-rename it, change its task, radius or items, or delete it (with the photos taken there). While
-the game runs, **💥 Explode** blows a place up: everyone standing there (fresh position) loses the
-chosen HP, its items are destroyed and it becomes "Ruin of …", a place that no longer holds
-anything. Deaths stay secret until the fallen are announced.
+rename it, change its task, radius or items, or delete it (with the photos taken there). To flatten
+a place, order an **✈ airstrike** (delay 0 lands at once): everyone standing there loses HP, its
+items are destroyed and it becomes "Ruin of …", a place that no longer holds anything. Deaths stay
+secret until the fallen are announced.
+
+## Battles and the primary weapon
+
+Outside a fight, a player taps a weapon (or fists) in their inventory and **★ Make primary**. Every
+battle starts with both primary weapons (else the first carried weapon), and round 1 is fought
+with them. After each round both pick a weapon for the next one and **✓ Confirm** (either phone
+can do both sides; any change means both confirm again). The faster weapon strikes first, the
+challenger on a tie; the middle of the screen shows who and by how much (⚡+N) while they choose.
+Switching to a faster weapon after striking last means two strikes in a row.
 
 ## Filming fights
 

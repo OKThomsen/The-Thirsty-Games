@@ -1,4 +1,4 @@
-import type { Hazard } from '@thirsty/core';
+import { startingWeapon, type Hazard } from '@thirsty/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
@@ -102,6 +102,7 @@ export async function gameState(db: Database, gameId: number) {
       items: t.items,
       pendingItem: t.pendingItem,
       trackerTargetId: t.trackerTargetId,
+      primaryWeapon: startingWeapon(t.items, t.primaryWeapon),
       hasTracking: t.trackingTokenHash !== null,
       position: positionOf(t),
     })),

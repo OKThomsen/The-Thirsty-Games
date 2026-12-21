@@ -9,6 +9,8 @@ import {
   SPYCAM,
   SCANNER,
   AIRSTRIKE_DAMAGE,
+  startingWeapon,
+  weaponChoices,
   takeItem,
   validDice,
   withoutItem,
@@ -234,6 +236,8 @@ export const playerRoutes: FastifyPluginAsync<{
         items: tribute.items,
         pendingItem: tribute.pendingItem,
         position: positionOf(tribute),
+        // The weapon they start battles with (their pick if still carried).
+        primaryWeapon: startingWeapon(tribute.items, tribute.primaryWeapon),
       },
     };
   });
@@ -343,6 +347,38 @@ export const playerRoutes: FastifyPluginAsync<{
       await db
         .update(tributes)
         .set({ trackerTargetId: target.id })
+        .where(eq(tributes.id, tribute.id));
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * Picks the primary weapon: the one the player starts every battle with and must use in its
+   * first round. A carried weapon or fists; not while in a battle.
+   */
+  app.post<{ Body: { weapon: string } }>(
+    '/me/primary',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['weapon'],
+          additionalProperties: false,
+          properties: { weapon: { type: 'string', minLength: 1, maxLength: 40 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply, { running: false });
+      if (!row) return;
+      const { tribute, game } = row;
+      if (!weaponChoices(tribute.items).includes(request.body.weapon))
+        return reply.code(400).send({ error: 'not_carried' });
+      if (await openBattleOf(db, tribute.id)) return reply.code(409).send({ error: 'in_battle' });
+      await db
+        .update(tributes)
+        .set({ primaryWeapon: request.body.weapon })
         .where(eq(tributes.id, tribute.id));
       hub.gameChanged(game.id);
       return reply.code(204).send();
@@ -898,7 +934,7 @@ export const playerRoutes: FastifyPluginAsync<{
   /** Acts in the player's own battle: accept, cancel, pick a weapon, strike or flee. */
   app.post<{
     Body: {
-      action: 'accept' | 'cancel' | 'weapon' | 'strike' | 'flee';
+      action: 'accept' | 'cancel' | 'weapon' | 'ready' | 'strike' | 'flee';
       side?: Side;
       weapon?: string;
       dice?: number[];
@@ -913,7 +949,10 @@ export const playerRoutes: FastifyPluginAsync<{
           required: ['action'],
           additionalProperties: false,
           properties: {
-            action: { type: 'string', enum: ['accept', 'cancel', 'weapon', 'strike', 'flee'] },
+            action: {
+              type: 'string',
+              enum: ['accept', 'cancel', 'weapon', 'ready', 'strike', 'flee'],
+            },
             weapon: { type: 'string', minLength: 1, maxLength: 40 },
             side: { type: 'string', enum: ['attacker', 'defender'] },
             dice: {
@@ -939,6 +978,9 @@ export const playerRoutes: FastifyPluginAsync<{
         if (!weapon) return reply.code(400).send({ error: 'bad_request' });
         // Without a side: the player's own weapon.
         input = { kind: 'weapon', side: request.body.side ?? side, weapon };
+      } else if (action === 'ready') {
+        // Without a side: the player confirms their own weapon.
+        input = { kind: 'ready', side: request.body.side ?? side };
       } else if (action === 'strike' || action === 'flee') {
         if (!dice || !validDice(dice) || step === undefined)
           return reply.code(400).send({ error: 'bad_dice' });

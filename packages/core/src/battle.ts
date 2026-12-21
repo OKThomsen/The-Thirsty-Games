@@ -2,9 +2,10 @@ import { DEFAULT_WEAPON, itemByKey, type HitRule, type Weapon } from './items.js
 import { inSlot } from './loot.js';
 
 /**
- * Battles with physical dice, run from one phone or both. Each fighter holds a weapon (kept from
- * round to round, changed whenever); each round the faster weapon strikes first (the attacker on a
- * tie). A strike is one roll of two dice, which the striker taps in; the
+ * Battles with physical dice, run from one phone or both. Each fighter starts with their primary
+ * weapon and must use it in round 1. Between rounds both pick a weapon for the next round and
+ * confirm; each round the faster weapon strikes first (the attacker on a tie), so switching to a
+ * faster weapon after striking last can mean two strikes in a row. A strike is one roll of two dice, which the striker taps in; the
  * weapon's hit rule decides, and a hit deals the weapon's damage. Instead of striking, a tribute
  * may try to flee: it needs a total of FLEE_TARGET, and a failed attempt costs the strike.
  */
@@ -46,10 +47,21 @@ export const weaponChoices = (carried: readonly string[]): string[] => [
   ...new Set(inSlot(carried, 'hands')),
 ];
 
-/** What a fighter starts a battle holding: their first carried weapon, else fists. */
-export const startingWeapon = (carried: readonly string[]): string =>
-  inSlot(carried, 'hands')[0] ?? DEFAULT_WEAPON;
+/**
+ * What a fighter starts a battle holding: their primary weapon if they still carry it (fists
+ * count), else their first carried weapon, else fists.
+ */
+export const startingWeapon = (carried: readonly string[], primary?: string | null): string =>
+  primary && weaponChoices(carried).includes(primary)
+    ? primary
+    : (inSlot(carried, 'hands')[0] ?? DEFAULT_WEAPON);
 
 /** Who strikes first this round. */
 export const firstStriker = (attacker: Weapon, defender: Weapon): Side =>
   defender.speed > attacker.speed ? 'defender' : 'attacker';
+
+/** Who strikes first with these weapons, and by how much speed (0: a tie, the attacker). */
+export const speedEdge = (attacker: Weapon, defender: Weapon): { first: Side; by: number } => ({
+  first: firstStriker(attacker, defender),
+  by: Math.abs(attacker.speed - defender.speed),
+});

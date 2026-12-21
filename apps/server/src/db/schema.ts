@@ -198,6 +198,8 @@ export const tributes = pgTable(
     trackerTargetId: integer('tracker_target_id').references((): AnyPgColumn => tributes.id, {
       onDelete: 'set null',
     }),
+    /** The weapon they start every battle with (and must use in round 1); null: the first carried. */
+    primaryWeapon: text('primary_weapon'),
     /** A weapon found with both hands full, waiting for the player to swap it in or leave it. */
     pendingItem: text('pending_item'),
     /** When the zone and each hazard last hurt this tribute. */
@@ -308,8 +310,11 @@ export const gameBattles = pgTable(
     round: integer('round').notNull().default(1),
     attackerWeapon: text('attacker_weapon'),
     defenderWeapon: text('defender_weapon'),
-    /** Whose strike it is; null while weapons are being picked. */
+    /** Whose strike it is; null between rounds, while both pick and confirm their weapons. */
     turn: text('turn', { enum: ['attacker', 'defender'] }),
+    /** Between rounds: whether each side has confirmed its weapon for the next round. */
+    attackerReady: boolean('attacker_ready').notNull().default(false),
+    defenderReady: boolean('defender_ready').notNull().default(false),
     /** Strikes done this round (0, 1; the round ends after 2). */
     strikes: integer('strikes').notNull().default(0),
     /** A side whose strike this round was spent on a failed escape. */

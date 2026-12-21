@@ -127,6 +127,8 @@ export interface GameState {
     avatar: string | null;
     /** The tribute they follow with a tracker. */
     trackerTargetId: number | null;
+    /** The weapon they start battles with. */
+    primaryWeapon: string;
     hp: number;
     maxHp: number;
     alive: boolean;
@@ -253,6 +255,8 @@ export interface MyGame {
     items: string[];
     pendingItem: string | null;
     position: Position | null;
+    /** The weapon they start battles with. */
+    primaryWeapon: string;
   };
 }
 
@@ -294,6 +298,8 @@ export interface BattleFighter {
   weapon: string;
   /** What they can switch to: fists and what's in their hands. */
   weapons: string[];
+  /** Between rounds: whether they confirmed their weapon for the next round. */
+  ready: boolean;
 }
 
 /** A player's own battle. */
