@@ -93,6 +93,15 @@ function BattleLog({ log, name }: { log: BattleLogEntry[]; name: (side: Side) =>
 }
 
 /**
+ * The two weapons a fighter chooses between: what's in their hands, fists filling an empty hand
+ * (or shown when fists are what they used last).
+ */
+const twoWeapons = (fighter: BattleFighter) => {
+  const hands = fighter.weapons.filter((k) => k !== DEFAULT_WEAPON);
+  return hands.length < 2 || !hands.includes(fighter.weapon) ? [DEFAULT_WEAPON, ...hands] : hands;
+};
+
+/**
  * One fighter's half of the table: their weapons (the held one lit, with what it needs to hit),
  * their name and HP. The side whose turn it is lights up and holds the strike and flee buttons.
  */
@@ -128,7 +137,7 @@ function FighterSide({
   return (
     <section className={`duel-side ${lit ? 'turn' : 'waiting'}`}>
       <div className="duel-weapons">
-        {fighter.weapons.map((key) => {
+        {twoWeapons(fighter).map((key) => {
           const w = weapon(key);
           return (
             <button
@@ -147,9 +156,11 @@ function FighterSide({
           );
         })}
       </div>
-      <p className="duel-hit">
-        Hits on <strong>{describeHit(held.hit)}</strong>
-      </p>
+      {!choosing && (
+        <p className="duel-hit">
+          Hits on <strong>{describeHit(held.hit)}</strong>
+        </p>
+      )}
       <div className="duel-name">
         <strong>{fighter.name}</strong>
         <span className="muted small">
@@ -157,7 +168,7 @@ function FighterSide({
           {isMe && ' · you'}
         </span>
       </div>
-      <HpBar hp={fighter.hp} maxHp={fighter.maxHp} />
+      {!choosing && <HpBar hp={fighter.hp} maxHp={fighter.maxHp} />}
       {turn && (
         <div className="duel-actions">
           <button className="primary" disabled={busy || !ready} onClick={() => onRoll('strike')}>
@@ -176,7 +187,9 @@ function FighterSide({
             ✓ Confirm {held.icon} {held.name}
           </button>
         ))}
-      {forfeit && !turn && <p className="muted small">Lost this round’s strike trying to flee.</p>}
+      {forfeit && !turn && !choosing && (
+        <p className="muted small">Lost this round’s strike trying to flee.</p>
+      )}
     </section>
   );
 }
@@ -345,7 +358,7 @@ export function BattleScreen({
         </div>
         <p className="muted small">
           {choosing
-            ? 'Both pick a weapon for this round and confirm. The faster weapon strikes first: switching to a faster one after striking last can mean two strikes in a row. Any change means both confirm again.'
+            ? 'Last round’s weapon is lit: tap the other to switch, then confirm. The faster weapon strikes first; ties go to the challenger.'
             : 'Roll two real dice and tap what they show; either phone can tap in either roll. Round 1 is fought with the primary weapons; after each round, both pick again.'}
         </p>
       </>
