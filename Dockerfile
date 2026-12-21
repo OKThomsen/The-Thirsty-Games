@@ -27,7 +27,8 @@ COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
-RUN npm ci --omit=dev && npm cache clean --force
+# Only the server's runtime dependencies: the web app is already built into apps/web/dist.
+RUN npm ci --omit=dev --workspace=@thirsty/server && npm cache clean --force
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY --from=build /app/apps/server/drizzle apps/server/drizzle
