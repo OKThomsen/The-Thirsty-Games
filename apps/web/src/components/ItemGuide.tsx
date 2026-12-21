@@ -88,12 +88,6 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
         text: `Called in by a tribute's radio or by the Gamemakers. A warning and a countdown, then ${AIRSTRIKE_DAMAGE} damage to everyone at the place, which is flattened.`,
       },
       {
-        key: 'explosion',
-        icon: '💥',
-        name: 'Explosions',
-        text: 'The Gamemakers can blow up a bar without any warning. Everyone there gets hurt and the bar becomes a ruin.',
-      },
-      {
         key: 'mines',
         icon: '💣',
         name: 'Hidden mines',

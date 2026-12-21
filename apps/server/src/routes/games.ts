@@ -45,7 +45,7 @@ import { trackMovement } from '../games/stats.js';
 import { lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
-import { explodePlace, landAirstrike, spycamViewers } from '../games/strikes.js';
+import { landAirstrike, spycamViewers } from '../games/strikes.js';
 import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
 import { circleSchema, idParams, latLngSchema, lootChancesSchema } from './schemas.js';
 
@@ -799,52 +799,6 @@ export const gameRoutes: FastifyPluginAsync<{
       for (const p of photos) await rm(join(photosDir, p.file), { force: true });
       hub.gameChanged(request.params.id);
       return reply.code(204).send();
-    },
-  );
-
-  /**
-   * Blows up a bar or point of interest: tributes standing there (fresh position) lose `damage`
-   * HP, its items are destroyed, and it becomes "Ruin of …". Deaths stay secret until announced.
-   */
-  app.post<{ Params: { id: number; hotspotId: number }; Body: { damage: number } }>(
-    '/games/:id/hotspots/:hotspotId/explode',
-    {
-      schema: {
-        params: placeParams,
-        body: {
-          type: 'object',
-          required: ['damage'],
-          additionalProperties: false,
-          properties: { damage: { type: 'integer', minimum: 0, maximum: 100 } },
-        },
-      },
-    },
-    async (request, reply) => {
-      const gameId = request.params.id;
-      const game = await runningGame(gameId, reply);
-      if (!game) return;
-      const { damage } = request.body;
-      const now = new Date();
-      const result = await db.transaction(async (tx) => {
-        await lockGame(tx, gameId);
-        const [place] = await tx
-          .select()
-          .from(gameHotspots)
-          .where(
-            and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, gameId)),
-          );
-        if (!place) return { error: 'not_found', code: 404 } as const;
-        if (place.ruined) return { error: 'ruined', code: 409 } as const;
-        const result = await explodePlace(tx, gameId, place, damage, now, {
-          cause: 'explosion',
-          news: `💥 The Gamemakers blew up ${place.name}!`,
-          hurt: (lost) => `💥 ${place.name} exploded around you! You lost ${lost} HP.`,
-        });
-        return { ...result, code: 200 } as const;
-      });
-      if ('error' in result) return reply.code(result.code).send({ error: result.error });
-      hub.gameChanged(gameId);
-      return { hit: result.hit, killed: result.killed };
     },
   );
 

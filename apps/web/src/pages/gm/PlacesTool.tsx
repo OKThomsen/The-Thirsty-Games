@@ -6,8 +6,8 @@ import { ItemListEditor } from './TributeEditor';
 export type Adding = 'bar' | 'poi' | null;
 
 /**
- * Bars and points of interest during a game: add them on the map, edit, stock, blow up or delete.
- * Full control: works in any game state (blowing up only while running).
+ * Bars and points of interest during a game: add them on the map, edit, stock or delete. Full
+ * control: works in any game state. (To flatten one, order an ✈ airstrike.)
  */
 export function PlacesTool({
   state,
@@ -25,8 +25,7 @@ export function PlacesTool({
   setAdding: (adding: Adding) => void;
 }) {
   const place = state.hotspots.find((h) => h.id === selected);
-  const [damage, setDamage] = useState(3);
-  const [confirm, setConfirm] = useState<'explode' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'delete' | null>(null);
   const photos = place ? state.photos.filter((p) => p.hotspotId === place.id).length : 0;
   const path = place ? `/hotspots/${place.id}` : '';
   const patch = (body: object) => act({ path, method: 'PATCH', body });
@@ -111,49 +110,6 @@ export function PlacesTool({
                 onChange={(stock) => act({ path: `${path}/stock`, method: 'PUT', body: { stock } })}
               />
             </>
-          )}
-          {state.status === 'running' && !place.ruined && (
-            <div className="row">
-              <label className="small">
-                💥 Damage{' '}
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={damage}
-                  style={{ width: '4rem' }}
-                  onChange={(e) => setDamage(Math.max(0, Math.round(Number(e.target.value))))}
-                />
-              </label>
-              {confirm === 'explode' ? (
-                <>
-                  <button
-                    className="danger small"
-                    onClick={() =>
-                      act(
-                        { path: `${path}/explode`, body: { damage } },
-                        { onSuccess: () => setConfirm(null) },
-                      )
-                    }
-                  >
-                    Blow it up
-                  </button>
-                  <button className="small" onClick={() => setConfirm(null)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button className="small" onClick={() => setConfirm('explode')}>
-                  💥 Explode
-                </button>
-              )}
-            </div>
-          )}
-          {confirm === 'explode' && (
-            <p className="small">
-              Everyone standing at {place.name} loses {damage} HP, its items are destroyed and it
-              becomes a ruin. Everyone hears about it.
-            </p>
           )}
           <div className="row">
             {confirm === 'delete' ? (
