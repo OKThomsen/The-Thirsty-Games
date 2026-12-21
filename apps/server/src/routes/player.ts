@@ -1,5 +1,13 @@
-import { itemByKey, slotOf, takeItem, validDice, withoutItem, type Side } from '@thirsty/core';
-import { and, asc, count, desc, eq, ne, sql } from 'drizzle-orm';
+import {
+  itemByKey,
+  slotOf,
+  TRACKER,
+  takeItem,
+  validDice,
+  withoutItem,
+  type Side,
+} from '@thirsty/core';
+import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
@@ -43,6 +51,7 @@ import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trad
 import { bumpStats, trackMovement } from '../games/stats.js';
 import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
 import type { LiveHub } from '../live.js';
+import { trackedBy, watchersOf } from '../games/tracker.js';
 import { removeAvatar, replaceAvatar } from '../avatars.js';
 
 const itemBody = {
@@ -115,7 +124,12 @@ export const playerRoutes: FastifyPluginAsync<{
       .where(eq(gameHotspots.gameId, game.id))
       .orderBy(asc(gameHotspots.name));
     const others = await db
-      .select({ id: tributes.id, name: users.displayName })
+      .select({
+        id: tributes.id,
+        name: users.displayName,
+        // Public once announced: the tracker can't pick them.
+        fallen: sql<boolean>`${tributes.deathAnnouncedAt} is not null`,
+      })
       .from(tributes)
       .innerJoin(users, eq(users.id, tributes.userId))
       .where(and(eq(tributes.gameId, game.id), ne(tributes.id, tribute.id)))
@@ -166,6 +180,8 @@ export const playerRoutes: FastifyPluginAsync<{
         .orderBy(desc(gamePhotos.id)),
       // Where a photo is asked for before the loot opens.
       photoNeeded: await photosNeeded(db, tribute),
+      // Who they follow with a tracker, and where that tribute was last seen.
+      tracked: await trackedBy(db, tribute),
       me: {
         id: tribute.id,
         hp: tribute.hp,
@@ -199,6 +215,8 @@ export const playerRoutes: FastifyPluginAsync<{
       const row = await current(request.user!.id, reply, { alive: false, running: false });
       if (!row) return;
       const { tribute, game } = row;
+      // The fallen stay where they fell: their phone's positions are ignored.
+      if (!tribute.alive) return reply.code(204).send();
       const seenAt = new Date();
       const { lat, lng } = request.body;
       const accuracyM = request.body.accuracyM ?? null;
@@ -212,21 +230,68 @@ export const playerRoutes: FastifyPluginAsync<{
           lastSeenAt: seenAt,
         })
         .where(eq(tributes.id, tribute.id));
-      if (game.status === 'running' && tribute.alive) {
+      if (game.status === 'running') {
         await trackMovement(db, tribute, { lat, lng, accuracyM });
       }
-      hub.position({
-        type: 'position',
-        gameId: game.id,
-        tributeId: tribute.id,
-        userId: tribute.userId,
-        lat,
-        lng,
-        accuracyM,
-        battery: tribute.lastBattery,
-        source: 'browser',
-        seenAt: seenAt.toISOString(),
-      });
+      hub.position(
+        {
+          type: 'position',
+          gameId: game.id,
+          tributeId: tribute.id,
+          userId: tribute.userId,
+          lat,
+          lng,
+          accuracyM,
+          battery: tribute.lastBattery,
+          source: 'browser',
+          seenAt: seenAt.toISOString(),
+        },
+        await watchersOf(db, tribute.id),
+      );
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * Starts following another tribute with the tracker the player carries. One target at a time:
+   * a new one only once the current one is announced fallen. Only tributes not announced fallen
+   * can be picked (whether they're really alive stays secret).
+   */
+  app.post<{ Body: { tributeId: number } }>(
+    '/me/track',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['tributeId'],
+          additionalProperties: false,
+          properties: { tributeId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const row = await current(request.user!.id, reply);
+      if (!row) return;
+      const { tribute, game } = row;
+      if (!tribute.items.includes(TRACKER)) return reply.code(400).send({ error: 'not_carried' });
+      if (await trackedBy(db, tribute)) return reply.code(409).send({ error: 'already_tracking' });
+      if (request.body.tributeId === tribute.id) return reply.code(400).send({ error: 'yourself' });
+      const [target] = await db
+        .select({ id: tributes.id })
+        .from(tributes)
+        .where(
+          and(
+            eq(tributes.id, request.body.tributeId),
+            eq(tributes.gameId, game.id),
+            isNull(tributes.deathAnnouncedAt),
+          ),
+        );
+      if (!target) return reply.code(409).send({ error: 'not_trackable' });
+      await db
+        .update(tributes)
+        .set({ trackerTargetId: target.id })
+        .where(eq(tributes.id, tribute.id));
+      hub.gameChanged(game.id);
       return reply.code(204).send();
     },
   );

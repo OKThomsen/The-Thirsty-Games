@@ -1,4 +1,4 @@
-import { BACKPACK_SLOTS, inSlot, itemByKey, MAX_WEAPONS, type Slot } from '@thirsty/core';
+import { BACKPACK_SLOTS, inSlot, itemByKey, MAX_WEAPONS, TRACKER, type Slot } from '@thirsty/core';
 import { useState } from 'react';
 import { describeItem, itemIcon, itemName } from '../format';
 
@@ -66,6 +66,8 @@ export function Inventory({
   atBar,
   onUse,
   onDrop,
+  onTrack,
+  tracking = null,
 }: {
   items: string[];
   alive: boolean;
@@ -75,6 +77,10 @@ export function Inventory({
   atBar: string | null;
   onUse: (key: string) => void;
   onDrop: (key: string) => void;
+  /** Using a tracker: opens the picker. */
+  onTrack?: () => void;
+  /** Who the tracker follows now (it can't pick someone else until they're announced fallen). */
+  tracking?: string | null;
 }) {
   const [selected, setSelected] = useState<{ slot: Slot; index: number } | null>(null);
   const [confirmDrop, setConfirmDrop] = useState(false);
@@ -149,6 +155,20 @@ export function Inventory({
                 >
                   Use (+{item.heal} HP)
                 </button>
+              )}
+              {canUse && key === TRACKER && onTrack && !tracking && (
+                <button
+                  className="primary small"
+                  onClick={() => {
+                    onTrack();
+                    done();
+                  }}
+                >
+                  📡 Use
+                </button>
+              )}
+              {key === TRACKER && tracking && (
+                <span className="muted small">Tracking {tracking}</span>
               )}
               {confirmDrop ? (
                 <>

@@ -99,6 +99,7 @@ export async function gameState(db: Database, gameId: number) {
       deathAnnounced: t.deathAnnouncedAt !== null,
       items: t.items,
       pendingItem: t.pendingItem,
+      trackerTargetId: t.trackerTargetId,
       hasTracking: t.trackingTokenHash !== null,
       position: positionOf(t),
     })),

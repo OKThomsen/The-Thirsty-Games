@@ -1,4 +1,4 @@
-import { circleWithin, MIN_ZONE_RADIUS_M, type Circle as ZoneCircle } from '@thirsty/core';
+import { circleWithin, MIN_ZONE_RADIUS_M, TRACKER, type Circle as ZoneCircle } from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Circle } from 'react-leaflet';
@@ -387,6 +387,9 @@ export function GamePage() {
                   ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(', ')
                   : 'No items'}
                 {t.pendingItem && ` · deciding on a ${itemName(t.pendingItem)}`}
+                {t.trackerTargetId !== null &&
+                  t.items.includes(TRACKER) &&
+                  ` · 📡 tracking ${state.tributes.find((x) => x.id === t.trackerTargetId)?.name ?? '?'}`}
                 {' · '}
                 {t.position
                   ? `seen ${timeAgo(t.position.seenAt)} via ${t.position.source}${t.position.battery !== null ? ` · 🔋${t.position.battery}%` : ''}`

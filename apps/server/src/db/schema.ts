@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
   Circle,
@@ -175,6 +176,13 @@ export const tributes = pgTable(
     lastBattery: integer('last_battery'),
     lastSource: text('last_source', { enum: ['browser', 'owntracks'] }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    /**
+     * The tribute this one follows with a tracker. Shown only while they carry a tracker and the
+     * target hasn't been announced fallen; cleared when the target is announced.
+     */
+    trackerTargetId: integer('tracker_target_id').references((): AnyPgColumn => tributes.id, {
+      onDelete: 'set null',
+    }),
     /** A weapon found with both hands full, waiting for the player to swap it in or leave it. */
     pendingItem: text('pending_item'),
     /** When the zone and each hazard last hurt this tribute. */
@@ -194,6 +202,7 @@ export const EVENT_KINDS = [
   'battle',
   'trade',
   'explosion',
+  'tracker',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 

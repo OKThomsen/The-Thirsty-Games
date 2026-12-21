@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { timeAgo } from '../format';
+import type { MyGame } from '../types';
+import { Avatar } from './AvatarPicker';
+
+type Tracked = NonNullable<MyGame['tracked']>;
+
+/** Who the player follows with their tracker, and when they were last seen. */
+export function TrackingCard({ tracked }: { tracked: Tracked }) {
+  return (
+    <section className="card tracking">
+      <Avatar name={tracked.name} avatar={tracked.avatar} size={40} />
+      <div>
+        <strong>📡 Tracking {tracked.name}</strong>
+        <div className="muted small">
+          {tracked.position
+            ? `Last seen ${timeAgo(tracked.position.seenAt)} · the 📡 marker on the map`
+            : 'No position yet'}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Using a tracker: pick a tribute who hasn't been announced fallen. */
+export function TrackerPicker({
+  tributes,
+  busy,
+  error,
+  onPick,
+  onCancel,
+}: {
+  tributes: { id: number; name: string; fallen: boolean }[];
+  busy: boolean;
+  error: string | null;
+  onPick: (tributeId: number) => void;
+  onCancel: () => void;
+}) {
+  const choices = tributes.filter((t) => !t.fallen);
+  const [chosen, setChosen] = useState<number | null>(null);
+  return (
+    <section className="card tracking-pick">
+      <h3>📡 Who do you want to track?</h3>
+      <p className="muted small">
+        You follow them on your map until they are announced fallen. Then you can pick someone new.
+      </p>
+      {choices.length === 0 ? (
+        <p className="muted">Nobody left to track.</p>
+      ) : (
+        <div className="row">
+          <select
+            value={chosen ?? ''}
+            onChange={(e) => setChosen(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Choose a tribute…</option>
+            {choices.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="primary"
+            disabled={chosen === null || busy}
+            onClick={() => chosen !== null && onPick(chosen)}
+          >
+            Track
+          </button>
+          <button className="ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}

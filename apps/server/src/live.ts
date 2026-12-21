@@ -54,10 +54,15 @@ export class LiveHub {
     this.send((a) => a.kind === 'gamemaster', { type: 'games' });
   }
 
-  /** Positions go to gamemasters (and /live, which runs as one) and to the tribute themself. */
-  position(message: Extract<LiveMessage, { type: 'position' }>) {
+  /**
+   * Positions go to gamemasters (and /live, which runs as one), to the tribute themself, and to
+   * the users tracking them (`watchers`).
+   */
+  position(message: Extract<LiveMessage, { type: 'position' }>, watchers: number[] = []) {
     this.send(
-      (a) => a.kind === 'gamemaster' || (a.kind === 'user' && a.userId === message.userId),
+      (a) =>
+        a.kind === 'gamemaster' ||
+        (a.kind === 'user' && (a.userId === message.userId || watchers.includes(a.userId))),
       message,
     );
   }

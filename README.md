@@ -78,6 +78,18 @@ gamemaster can set or remove anyone's picture and rename players under **Players
 change the picture from a tribute's **✎ Edit** on a game page. Pictures are kept in the `photos`
 volume (`avatars/`) and only shown to people who are logged in.
 
+## The fallen and the 📡 Tracker
+
+A fallen tribute's marker turns grey and stays where they fell: their phone stops sending its
+position, and the server ignores it if it does.
+
+The **📡 Tracker** is a backpack item found at bars (or given by the gamemaster). Using it, the
+player picks another tribute who hasn't been announced fallen and sees them on their map (amber
+ring) with when they were last seen. The tracker is kept. If the tracked tribute dies, their
+marker just stops where they fell (nothing gives the death away); once the fallen are announced,
+the tracker loses the signal (a private note says so) and can be used on someone new. The
+gamemaster sees "📡 tracking …" on the game page.
+
 ## Photos at bars and points of interest
 
 Arriving at a bar, a player is asked for a photo with a drink in their hand before the loot

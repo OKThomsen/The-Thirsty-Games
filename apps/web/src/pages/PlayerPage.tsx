@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { sessionKey, useLogout } from '../auth';
 import { AvatarPicker } from '../components/AvatarPicker';
+import { TrackerPicker, TrackingCard } from '../components/Tracker';
 import { FallenOverlay } from '../components/FallenOverlay';
 import {
   Bars,
@@ -151,8 +152,26 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const { data } = useQuery({ queryKey: ['me', 'game'], queryFn: () => api<MyGame>('/me/game') });
   const game = data?.game ?? null;
   const me = data?.me;
-  const test = useTestLocation(game?.testMode === true);
-  const gpsStatus = useSendPosition(game !== null && game.status !== 'finished' && !test.active);
+  // The fallen stay where they fell: their phone stops sending positions.
+  const alive = me?.alive !== false;
+  const test = useTestLocation(game?.testMode === true && alive);
+  const gpsStatus = useSendPosition(
+    game !== null && game.status !== 'finished' && !test.active && alive,
+  );
+  const [picking, setPicking] = useState(false);
+  const track = useMutation({
+    mutationFn: (tributeId: number) => api('/me/track', { method: 'POST', body: { tributeId } }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+      setPicking(false);
+    },
+  });
+  const trackError =
+    track.error instanceof ApiError
+      ? (track.error.code && errorText[track.error.code]) || 'Something went wrong.'
+      : track.error
+        ? 'Something went wrong.'
+        : null;
   const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
   const news = useUnseenNews(game?.id, game?.news ?? []);
   const liveZone = useLiveZone(game?.zone, game?.zoneShrink);
@@ -350,6 +369,15 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         {me.position && (
           <TributeMarker name={name} avatar={avatar} position={me.position} alive={me.alive} me />
         )}
+        {data.tracked?.position && (
+          <TributeMarker
+            name={data.tracked.name}
+            avatar={data.tracked.avatar}
+            position={data.tracked.position}
+            alive
+            tracked
+          />
+        )}
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
       {game.testMode && (
@@ -380,6 +408,17 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         ))}
       {actError && <p className="error">{actError}</p>}
       {notice && !actError && <p className="notice">{notice}</p>}
+
+      {me.alive && data.tracked && <TrackingCard tracked={data.tracked} />}
+      {me.alive && running && picking && !data.tracked && (
+        <TrackerPicker
+          tributes={game.tributes}
+          busy={track.isPending}
+          error={trackError}
+          onPick={(tributeId) => track.mutate(tributeId)}
+          onCancel={() => setPicking(false)}
+        />
+      )}
 
       {running && me.alive && !(battle && battle.status !== 'ended') && (
         <>
@@ -462,6 +501,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
           atBar={atBar?.name ?? null}
           onUse={(item) => act.mutate({ path: 'use', body: { item } })}
           onDrop={(item) => act.mutate({ path: 'drop', body: { item } })}
+          onTrack={() => {
+            track.reset();
+            setPicking(true);
+          }}
+          tracking={data.tracked?.name ?? null}
         />
         <p className="muted small">
           {test.active ? 'Test location on (real GPS not sent)' : gpsStatus}

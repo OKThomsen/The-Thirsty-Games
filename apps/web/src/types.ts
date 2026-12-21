@@ -43,7 +43,8 @@ export interface GameEvent {
     | 'gamemaker'
     | 'battle'
     | 'trade'
-    | 'explosion';
+    | 'explosion'
+    | 'tracker';
   tributeId: number | null;
   message: string | null;
   fallen: string[];
@@ -78,6 +79,8 @@ export interface GameState {
     username: string;
     /** Profile picture URL, or null: the map shows initials. */
     avatar: string | null;
+    /** The tribute they follow with a tracker. */
+    trackerTargetId: number | null;
     hp: number;
     maxHp: number;
     alive: boolean;
@@ -166,8 +169,11 @@ export interface MyGame {
     latestFallen: FallenEvent | null;
     /** Newest first: public news and the player's own. */
     news: GameEvent[];
-    /** The other tributes, to pick an opponent (alive or not is secret). */
-    tributes: { id: number; name: string }[];
+    /**
+     * The other tributes, to pick an opponent (alive or not is secret; `fallen` only once a death
+     * is announced).
+     */
+    tributes: { id: number; name: string; fallen: boolean }[];
     /** Caches close enough to see. */
     caches: Cache[];
   } | null;
@@ -178,6 +184,13 @@ export interface MyGame {
   photos?: { id: number; hotspotId: number; type: string }[];
   /** Places where a photo is asked for before the loot opens. */
   photoNeeded?: number[];
+  /** Who the player follows with a tracker (never whether they are alive). */
+  tracked?: {
+    id: number;
+    name: string;
+    avatar: string | null;
+    position: Position | null;
+  } | null;
   me?: {
     id: number;
     hp: number;

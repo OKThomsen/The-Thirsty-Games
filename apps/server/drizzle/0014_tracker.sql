@@ -1,0 +1,2 @@
+ALTER TABLE "tributes" ADD COLUMN "tracker_target_id" integer;--> statement-breakpoint
+ALTER TABLE "tributes" ADD CONSTRAINT "tributes_tracker_target_id_tributes_id_fk" FOREIGN KEY ("tracker_target_id") REFERENCES "public"."tributes"("id") ON DELETE set null ON UPDATE no action;

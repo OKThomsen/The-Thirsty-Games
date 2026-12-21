@@ -653,10 +653,20 @@ select:focus {
   background: #666;
   border-style: dashed;
 }
+/* The fallen: greyed out, frozen where they fell. */
 .pin-dead span {
-  background: #222;
-  color: #888;
-  border-color: #555;
+  background: #4a4a4a;
+  color: #b5b5b5;
+  border-color: #8a8a8a;
+}
+.pin-dead {
+  filter: grayscale(1) drop-shadow(0 1px 2px black);
+  opacity: 0.75;
+}
+/* The tribute a player follows with a tracker. */
+.pin-tracked span {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(217, 166, 46, 0.45);
 }
 /* A profile picture fills the circle; the ring's colour still tells me / stale / dead apart. */
 .pin-avatar span {
@@ -677,7 +687,7 @@ select:focus {
 }
 .pin-avatar.pin-dead img {
   filter: grayscale(1);
-  opacity: 0.5;
+  opacity: 0.6;
 }
 .leaflet-tooltip {
   background: var(--panel);
@@ -1738,4 +1748,19 @@ table.stats tr.survivor td {
 .player-row .player-name {
   flex: 1;
   min-width: 12rem;
+}
+
+/* Tracker */
+.tracking {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  border-color: var(--gold);
+}
+.tracking-pick {
+  border-color: var(--gold);
+}
+.tracking-pick select {
+  flex: 1;
+  min-width: 10rem;
 }

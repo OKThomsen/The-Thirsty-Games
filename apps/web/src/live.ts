@@ -23,9 +23,13 @@ function applyPosition(
   queryClient.setQueryData<{ game: GameState | null }>(['live'], (data) =>
     data ? { game: update(data.game ?? undefined) ?? null } : data,
   );
-  queryClient.setQueryData<MyGame>(['me', 'game'], (data) =>
-    data?.me && data.me.id === tributeId ? { ...data, me: { ...data.me, position } } : data,
-  );
+  queryClient.setQueryData<MyGame>(['me', 'game'], (data) => {
+    if (data?.me && data.me.id === tributeId) return { ...data, me: { ...data.me, position } };
+    // The tribute this player follows with a tracker.
+    if (data?.tracked && data.tracked.id === tributeId)
+      return { ...data, tracked: { ...data.tracked, position } };
+    return data;
+  });
 }
 
 /**

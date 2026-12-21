@@ -80,7 +80,19 @@ export const ITEMS: readonly Item[] = [
     description: 'Restores 1 HP',
     heal: 1,
   },
+  {
+    key: 'tracker',
+    icon: '📡',
+    kind: 'supply',
+    name: 'Tracker',
+    description:
+      "Shows another tribute's location on your map until they're announced fallen. Kept after use.",
+    heal: 0,
+  },
 ];
+
+/** The item that lets its carrier follow another tribute on the map. */
+export const TRACKER = 'tracker';
 
 /** Fists are always available and never take a weapon slot. */
 export const DEFAULT_WEAPON = 'fists';

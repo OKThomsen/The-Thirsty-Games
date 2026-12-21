@@ -107,9 +107,14 @@ export const icons = {
   cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
   /** A circle with the tribute's profile picture, or their initials without one. */
-  tribute: (name: string, state: 'alive' | 'dead' | 'stale' | 'me', avatar: string | null = null) =>
+  tribute: (
+    name: string,
+    state: 'alive' | 'dead' | 'stale' | 'me',
+    avatar: string | null = null,
+    tracked = false,
+  ) =>
     L.divIcon({
-      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}`,
+      className: `pin pin-tribute pin-${state}${avatar ? ' pin-avatar' : ''}${tracked ? ' pin-tracked' : ''}`,
       html: avatar
         ? `<span><img src="${escapeHtml(avatar)}" alt=""></span>`
         : `<span>${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`,
@@ -249,6 +254,7 @@ export function TributeMarker({
   position,
   alive,
   me = false,
+  tracked = false,
   onMove,
 }: {
   name: string;
@@ -257,6 +263,8 @@ export function TributeMarker({
   position: Position;
   alive: boolean;
   me?: boolean;
+  /** The tribute the player follows with a tracker: an amber ring and a 📡 in the tooltip. */
+  tracked?: boolean;
   /** Makes the marker draggable (test tool); called with where it was dropped. */
   onMove?: (point: LatLng) => void;
 }) {
@@ -273,7 +281,7 @@ export function TributeMarker({
       )}
       <Marker
         position={position}
-        icon={icons.tribute(name, state, avatar)}
+        icon={icons.tribute(name, state, avatar, tracked)}
         zIndexOffset={1000}
         draggable={onMove !== undefined}
         eventHandlers={
@@ -288,6 +296,7 @@ export function TributeMarker({
         }
       >
         <Tooltip direction="top" offset={[0, -14]}>
+          {tracked && '📡 '}
           {name} · {timeAgo(position.seenAt)}
           {position.battery !== null && ` · 🔋${position.battery}%`}
         </Tooltip>

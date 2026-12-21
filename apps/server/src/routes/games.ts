@@ -42,6 +42,7 @@ import { bumpStats, trackMovement } from '../games/stats.js';
 import { atBar, freshPosition, lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
+import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
 import { circleSchema, idParams, latLngSchema } from './schemas.js';
 
 const tributeParams = {
@@ -520,6 +521,7 @@ export const gameRoutes: FastifyPluginAsync<{
               fallen.map((f) => f.id),
             ),
           );
+        await loseTrackedFallen(tx, gameId, fallen);
         const [counts] = await tx
           .select({
             total: count(),
@@ -943,18 +945,21 @@ export const gameRoutes: FastifyPluginAsync<{
       // Counts as arriving at (or leaving) a bar, like a real position.
       if (game.status === 'running' && t.alive)
         await trackMovement(db, t, { lat, lng, accuracyM: 5 });
-      hub.position({
-        type: 'position',
-        gameId: t.gameId,
-        tributeId: t.id,
-        userId: t.userId,
-        lat,
-        lng,
-        accuracyM: 5,
-        battery: t.lastBattery,
-        source: 'browser',
-        seenAt: seenAt.toISOString(),
-      });
+      hub.position(
+        {
+          type: 'position',
+          gameId: t.gameId,
+          tributeId: t.id,
+          userId: t.userId,
+          lat,
+          lng,
+          accuracyM: 5,
+          battery: t.lastBattery,
+          source: 'browser',
+          seenAt: seenAt.toISOString(),
+        },
+        await watchersOf(db, t.id),
+      );
       return reply.code(204).send();
     },
   );
