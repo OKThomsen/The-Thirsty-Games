@@ -13,16 +13,18 @@ import {
   TributeMarker,
   Zone,
 } from '../components/GameMap';
-import { HpBar } from '../components/HpBar';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { BattleList } from '../components/BattleList';
 import { LiveShowcase, LiveStrip, type LiveMediaItem } from '../components/LiveMedia';
+import { LiveRoster } from '../components/LiveRoster';
 import { News } from '../components/News';
-import { itemIcon, itemName } from '../format';
 import type { FallenEvent, GameState } from '../types';
 
 /** An announcement this recent still plays when /live is opened. */
 const REPLAY_RECENT_MS = 2 * 60 * 1000;
+
+/** Width of the tribute panel on the left (.live-left, 16rem + its margin), kept clear of the zone. */
+const LEFT_PANEL_PX = 16 * 16 + 12;
 
 /**
  * Plays each new announcement once. One already there when the page opens plays only if it's
@@ -99,6 +101,7 @@ export function LivePage() {
     enabled: isGm,
   });
   const [showPositions, setShowPositions] = useState(true);
+  const [recenter, setRecenter] = useState(0);
   useTick();
   const liveZone = useLiveZone(live.data?.game?.zone, live.data?.game?.zoneShrink);
   const battleVideo = useLiveVideo(
@@ -141,7 +144,11 @@ export function LivePage() {
       <div className="live-map-wrap">
         <ZoneCountdown phase={liveZone.phase} className="live-countdown" />
         <BaseMap className="map live-map">
-          <FollowZone zone={liveZone.current ?? game.zone} />
+          <FollowZone
+            zone={liveZone.current ?? game.zone}
+            recenter={recenter}
+            insetLeft={LEFT_PANEL_PX}
+          />
           <Zone zone={liveZone.current ?? game.zone} />
           <NextZone shrink={game.zoneShrink} />
           <Hazards hazards={game.hazards} />
@@ -155,29 +162,22 @@ export function LivePage() {
                 ),
             )}
         </BaseMap>
-        <aside className="live-side">
+        <aside className="live-left">
           <h1 className="title">{game.name}</h1>
           <p className="live-count">
             <strong>{alive}</strong> of {tributes.length} tributes remain
           </p>
-          <ul className="live-roster">
-            {tributes.map((t) => (
-              <li key={t.id} className={t.alive ? '' : 'dead'}>
-                <div className="live-name">
-                  {t.alive ? t.name : `✖ ${t.name}`}{' '}
-                  {!t.alive && !t.deathAnnounced && (
-                    <span className="tag unannounced">not announced</span>
-                  )}
-                </div>
-                <HpBar hp={t.hp} maxHp={t.maxHp} />
-                <div className="live-items">
-                  {t.items.length > 0
-                    ? t.items.map((k) => `${itemIcon(k)} ${itemName(k)}`).join(' · ')
-                    : 'Fists only'}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <LiveRoster tributes={tributes} />
+        </aside>
+        <div className="live-tools">
+          <button className="ghost small" onClick={() => setRecenter((n) => n + 1)}>
+            ⌖ Recenter
+          </button>
+          <button className="ghost small" onClick={() => setShowPositions(!showPositions)}>
+            {showPositions ? 'Hide positions' : 'Show positions'}
+          </button>
+        </div>
+        <aside className="live-corner">
           {game.battles.some((x) => x.status !== 'ended') && (
             <div className="live-battles">
               <h3>⚔ Battles</h3>
@@ -186,14 +186,8 @@ export function LivePage() {
           )}
           <div className="live-news">
             <h3>News</h3>
-            <News news={publicNews} limit={6} />
+            <News news={publicNews} limit={5} />
           </div>
-          <button
-            className="ghost small live-toggle"
-            onClick={() => setShowPositions(!showPositions)}
-          >
-            {showPositions ? 'Hide positions' : 'Show positions'}
-          </button>
         </aside>
       </div>
       <LiveStrip items={media} />

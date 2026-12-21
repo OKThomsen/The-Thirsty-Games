@@ -55,22 +55,33 @@ export function FitZone({ zone }: { zone: ZoneCircle | undefined }) {
 /**
  * Keeps the whole zone in view, zooming smoothly (not in steps) as it closes in: for /live.
  */
-export function FollowZone({ zone }: { zone: ZoneCircle | undefined }) {
+export function FollowZone({
+  zone,
+  recenter = 0,
+  insetLeft = 0,
+}: {
+  zone: ZoneCircle | undefined;
+  /** Bump it to fit the zone again (after someone panned or zoomed the map). */
+  recenter?: number;
+  /** Pixels on the left covered by a panel: the zone is fitted beside it. */
+  insetLeft?: number;
+}) {
   const map = useMap();
   const last = useRef<string | null>(null);
   useEffect(() => {
     if (!zone) return;
-    const key = `${zone.center.lat},${zone.center.lng},${Math.round(zone.radiusM)}`;
+    const key = `${zone.center.lat},${zone.center.lng},${Math.round(zone.radiusM)},${recenter}`;
     if (key === last.current) return;
     const first = last.current === null;
     last.current = key;
     map.options.zoomSnap = 0;
     map.fitBounds(L.latLng(zone.center).toBounds(zone.radiusM * 2), {
-      padding: [24, 24],
+      paddingTopLeft: [24 + insetLeft, 24],
+      paddingBottomRight: [24, 24],
       animate: !first,
       duration: 0.9,
     });
-  }, [map, zone]);
+  }, [map, zone, recenter, insetLeft]);
   return null;
 }
 
