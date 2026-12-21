@@ -136,7 +136,9 @@ nothing). Every upload is tagged with the district the player was in.
 ## Districts
 
 In the arena editor, **✂️ Cut districts** draws lines across the zone: click points from the edge,
-across, to the edge on the other side (or to another cut), then **Finish cut**. **🏷️ Name
+across, to the edge on the other side or to another cut, then **Finish cut**. Clicks near the
+edge or a cut snap onto it, so a cut can start and end on another cut to make a district inside
+it, or run along one before branching off. **🏷️ Name
 districts** puts a name inside a part (Midtbyen, Eventyrhaven…); the part a name sits in takes it,
 so drag a name to move its text away from places. Parts without a name stay grey. Games copy
 the districts with the zone they start with; all maps show them, the player sees which one they

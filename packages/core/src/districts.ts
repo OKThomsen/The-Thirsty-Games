@@ -31,8 +31,10 @@ export interface DistrictShape {
 
 type Point = { x: number; y: number };
 
-/** How far a cut's ends are stretched, so one clicked just short of an edge still reaches it. */
+/** How far a cut's ends are stretched past the line they end on, so they cross it cleanly. */
 const REACH_M = 25;
+/** A cut's end this close to the zone edge or another cut is moved onto it. */
+export const SNAP_M = 50;
 const EPS = 1e-6;
 /** Points around the circle. */
 const CIRCLE_SIDES = 120;
@@ -76,6 +78,34 @@ function pointInPolygon(p: Point, poly: Point[]): boolean {
     }
   }
   return inside;
+}
+
+/** The nearest point on any part's outline, and how far away it is. */
+function nearestOnOutlines(parts: Point[][], p: Point): { point: Point; d: number } {
+  let best = { point: p, d: Infinity };
+  for (const poly of parts) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % poly.length]!;
+      const ab = sub(b, a);
+      const len2 = ab.x * ab.x + ab.y * ab.y;
+      const t =
+        len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2));
+      const q = lerp(a, b, t);
+      const d = dist(p, q);
+      if (d < best.d) best = { point: q, d };
+    }
+  }
+  return best;
+}
+
+/** A cut whose ends, when near a line (the zone edge or an earlier cut), are moved onto it. */
+function snapEnds(parts: Point[][], path: Point[]): Point[] {
+  const snap = (p: Point) => {
+    const near = nearestOnOutlines(parts, p);
+    return near.d <= SNAP_M ? near.point : p;
+  };
+  return [snap(path[0]!), ...path.slice(1, -1), snap(path[path.length - 1]!)];
 }
 
 /** Where on the outline a point lies: edge index plus the fraction along it. */
@@ -186,7 +216,7 @@ export function districtShapes(
   });
   let parts = [circle];
   for (const cut of districts.cuts) {
-    if (cut.length >= 2) parts = cutAlong(parts, stretch(cut.map(proj.to)));
+    if (cut.length >= 2) parts = cutAlong(parts, stretch(snapEnds(parts, cut.map(proj.to))));
   }
   const labels = districts.names.map((n) => proj.to(n.at));
   return parts.map((poly) => {
@@ -197,6 +227,35 @@ export function districtShapes(
       outline: poly.map(proj.from),
     };
   });
+}
+
+/**
+ * A clicked point moved onto the zone edge or a cut when it is within `maxM` of one (the arena
+ * editor snaps cut points this way, so a cut visibly meets the line it ends on).
+ */
+export function snapToDistrictLines(
+  area: Circle,
+  districts: Districts | null | undefined,
+  spot: LatLng,
+  maxM: number,
+): LatLng {
+  const proj = projection(area.center);
+  const circle: Point[] = Array.from({ length: CIRCLE_SIDES }, (_, i) => {
+    const angle = (2 * Math.PI * i) / CIRCLE_SIDES;
+    return { x: Math.cos(angle) * area.radiusM, y: Math.sin(angle) * area.radiusM };
+  });
+  const lines = [circle, ...(districts?.cuts ?? []).map((c) => c.map(proj.to))];
+  const p = proj.to(spot);
+  let best = { point: p, d: Infinity };
+  for (const line of lines) {
+    // A cut is an open line: its last point doesn't join back to its first.
+    const closed = line === circle;
+    for (let i = 0; i + (closed ? 0 : 1) < line.length; i++) {
+      const near = nearestOnOutlines([[line[i]!, line[(i + 1) % line.length]!]], p);
+      if (near.d < best.d) best = near;
+    }
+  }
+  return best.d <= maxM ? proj.from(best.point) : spot;
 }
 
 /** The name of the district a spot is in: null outside the arena or in a part with no name. */

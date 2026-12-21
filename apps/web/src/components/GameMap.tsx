@@ -24,7 +24,8 @@ import { itemIcon, itemName, timeAgo } from '../format';
  */
 const TILES =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-const ATTRIBUTION = 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+const ATTRIBUTION =
+  'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
 
 export function BaseMap({
   children,
@@ -90,8 +91,19 @@ export function FollowZone({
   return null;
 }
 
-export function MapClick({ onClick }: { onClick: (point: LatLng) => void }) {
-  useMapEvents({ click: (event) => onClick({ lat: event.latlng.lat, lng: event.latlng.lng }) });
+/** Clicks on the map: the point, and how many metres one screen pixel is there (for snapping). */
+export function MapClick({
+  onClick,
+}: {
+  onClick: (point: LatLng, metresPerPixel: number) => void;
+}) {
+  const map = useMapEvents({
+    click: (event) => {
+      const { lat, lng } = event.latlng;
+      const metresPerPixel = (156_543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** map.getZoom();
+      onClick({ lat, lng }, metresPerPixel);
+    },
+  });
   return null;
 }
 

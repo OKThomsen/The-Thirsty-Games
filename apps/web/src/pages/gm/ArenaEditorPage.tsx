@@ -4,6 +4,7 @@ import {
   MIN_ZONE_RADIUS_M,
   ODENSE,
   presetLoot,
+  snapToDistrictLines,
   type ArenaLayout,
   type LatLng,
 } from '@thirsty/core';
@@ -42,6 +43,9 @@ const toLatLng = (event: L.LeafletEvent): LatLng => {
   return { lat, lng };
 };
 
+/** Cut points clicked this close (screen pixels) to the zone edge or a cut snap onto it. */
+const SNAP_PX = 14;
+
 const TOOL_LABEL: Record<Tool, string> = {
   select: '✋ Select',
   bar: '🍺 Add bars',
@@ -59,7 +63,7 @@ const TOOL_HELP: Record<Tool, string> = {
   poi: 'Click the map to add a point of interest: players take a photo there to unlock its items.',
   zone: 'Click the map to move the centre of the play zone.',
   cornucopia: 'Click the map to place the cornucopia (where the game starts).',
-  cut: 'Click points from the zone edge, across, to the edge on the other side (or to another cut), then Finish cut. Ends just short of an edge still reach it.',
+  cut: 'Click points from the zone edge or a cut, across, to the edge or a cut again, then Finish cut. Clicks near a line snap onto it, so a cut can start and end on another cut to make a district inside it.',
   name: 'Click inside a part of the zone to name it. Drag names to move them: the part a name sits in gets it.',
 };
 
@@ -147,11 +151,15 @@ export function ArenaEditorPage() {
     );
   };
 
-  const onMapClick = (point: LatLng) => {
+  const onMapClick = (point: LatLng, metresPerPixel: number) => {
     // The hand: clicking the map itself does nothing.
     if (tool === 'select') return;
     if (tool === 'cut') {
-      setDrawing([...drawing, point]);
+      // Near the zone edge or another cut: onto it, so the cut visibly meets it.
+      setDrawing([
+        ...drawing,
+        snapToDistrictLines(draft.zone, districts, point, SNAP_PX * metresPerPixel),
+      ]);
       return;
     }
     if (tool === 'name') {
