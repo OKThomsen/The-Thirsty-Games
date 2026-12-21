@@ -31,14 +31,18 @@ export interface GameHotspot {
   radiusM: number;
   /** Item keys lying at the bar. */
   stock: string[];
-  /** Gamemaster only: mines and spycams planted here (who, when). */
+  /**
+   * Mines and spycams planted here. The gamemaster gets all (who, when); a player only the mines
+   * they planted or scanned and their own spycams (when only).
+   */
   mines?: Planted[];
   spycams?: Planted[];
 }
 
 /** A mine or spycam at a place. */
 export interface Planted {
-  tributeId: number;
+  /** Gamemaster only. */
+  tributeId?: number;
   at: string;
 }
 

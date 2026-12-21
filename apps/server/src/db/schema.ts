@@ -27,6 +27,8 @@ import type {
 export interface PlantedItem {
   tributeId: number;
   at: string;
+  /** Mines: tributes who found it with a scanner (they see it on their map until it goes off). */
+  seenBy?: number[];
 }
 
 /** A recap video attached to a game, stored in RECAPS_DIR. */

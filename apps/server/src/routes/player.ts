@@ -181,8 +181,13 @@ export const playerRoutes: FastifyPluginAsync<{
         cornucopia: game.cornucopia,
         // A point of interest's task shows only to those standing there, and what lies at a
         // place only to those near it (by their last position).
-        // Mines and spycams stay hidden (the planter gets their own list below).
-        hotspots: hotspots.map(({ gameId: _, stock, mines: __, spycams: ___, ...h }) => {
+        // Mines and spycams stay hidden, except the ones this tribute planted or (mines) scanned:
+        // those show on their map until they go off, like hearing the blast from afar.
+        hotspots: hotspots.map(({ gameId: _, stock, mines, spycams, ...h }) => {
+          const known = mines.filter(
+            (m) => m.tributeId === tribute.id || m.seenBy?.includes(tribute.id),
+          );
+          const mine = spycams.filter((c) => c.tributeId === tribute.id);
           const spot = freshPosition(tribute);
           const here = spot !== null && atBar(spot, h);
           const last = positionOf(tribute);
@@ -191,6 +196,8 @@ export const playerRoutes: FastifyPluginAsync<{
             ...h,
             task: h.kind === 'poi' && !here ? null : h.task,
             ...(near ? { stock } : {}),
+            ...(known.length > 0 ? { mines: known.map((m) => ({ at: m.at })) } : {}),
+            ...(mine.length > 0 ? { spycams: mine.map((c) => ({ at: c.at })) } : {}),
           };
         }),
         hazards: await hazardsOf(db, game.id),
@@ -404,6 +411,8 @@ export const playerRoutes: FastifyPluginAsync<{
         .where(and(eq(gameHotspots.id, request.body.hotspotId), eq(gameHotspots.gameId, game.id)));
       if (!place) return reply.code(404).send({ error: 'not_found' });
       if (place.ruined) return reply.code(409).send({ error: 'ruined' });
+      // A radio calls strikes on bars only; the Gamemakers can hit any place.
+      if (place.kind !== 'bar') return reply.code(409).send({ error: 'not_a_bar' });
       await db.transaction(async (tx) => {
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
         await tx.insert(airstrikes).values({
@@ -452,6 +461,18 @@ export const playerRoutes: FastifyPluginAsync<{
         if (where) return { error: where } as const;
         const mines = bar.mines.length;
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
+        // They know about these mines now: shown on their map until one goes off.
+        if (mines > 0) {
+          await tx
+            .update(gameHotspots)
+            .set({
+              mines: bar.mines.map((m) => ({
+                ...m,
+                seenBy: [...new Set([...(m.seenBy ?? []), tribute.id])],
+              })),
+            })
+            .where(eq(gameHotspots.id, bar.id));
+        }
         await tx.insert(gameEvents).values({
           gameId: game.id,
           tributeId: tribute.id,
