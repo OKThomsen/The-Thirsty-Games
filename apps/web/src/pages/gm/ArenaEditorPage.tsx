@@ -16,6 +16,7 @@ import { api } from '../../api';
 import { BaseMap, FitZone, icons, MapClick, placeColor, Zone } from '../../components/GameMap';
 import type { Arena } from '../../types';
 import { ItemListEditor } from './TributeEditor';
+import { LootChancesPanel } from '../../components/LootChancesPanel';
 
 type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia';
 type Draft = ArenaLayout & { name: string };
@@ -68,8 +69,8 @@ export function ArenaEditorPage() {
 
   useEffect(() => {
     if (existing.data && !draft) {
-      const { name, zone, cornucopia, hotspots } = existing.data;
-      setDraft({ name, zone, cornucopia, hotspots });
+      const { name, zone, cornucopia, hotspots, loot } = existing.data;
+      setDraft({ name, zone, cornucopia, hotspots, loot });
     }
   }, [existing.data, draft]);
 
@@ -173,6 +174,14 @@ export function ArenaEditorPage() {
             onChange={(e) => update({ zone: { ...draft.zone, radiusM: Number(e.target.value) } })}
           />
         </label>
+        <details className="loot-details">
+          <summary>🎲 Item chances for random loot</summary>
+          <p className="muted small">
+            How likely each item is when a 🎲 random item is rolled, for bars and points of interest
+            separately. Games copy these and can change them while running.
+          </p>
+          <LootChancesPanel value={draft.loot} onChange={(loot) => update({ loot })} />
+        </details>
         <h3>
           Bars ({draft.hotspots.filter((h) => h.kind !== 'poi').length}) and points of interest (
           {draft.hotspots.filter((h) => h.kind === 'poi').length})

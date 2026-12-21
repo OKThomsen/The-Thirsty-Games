@@ -17,6 +17,7 @@ import type {
   Death,
   Hotspot,
   LatLng,
+  LootChances,
   PenaltyLog,
   TributeStats,
   ZoneShrink,
@@ -81,6 +82,8 @@ export const arenas = pgTable('arenas', {
   zone: jsonb('zone').$type<Circle>().notNull(),
   cornucopia: jsonb('cornucopia').$type<LatLng>().notNull(),
   hotspots: jsonb('hotspots').$type<Hotspot[]>().notNull().default([]),
+  /** Item weights for random loot at bars and points of interest; null: the default table. */
+  loot: jsonb('loot').$type<LootChances>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -101,6 +104,8 @@ export const games = pgTable('games', {
   /** An announced or running shrink. When it ends, `target` becomes `zone`. */
   zoneShrink: jsonb('zone_shrink').$type<ZoneShrink>(),
   cornucopia: jsonb('cornucopia').$type<LatLng>().notNull(),
+  /** Item weights for random loot (copied from the arena, changeable mid-game); null: default. */
+  loot: jsonb('loot').$type<LootChances>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),

@@ -1,5 +1,7 @@
 import {
+  distanceM,
   itemByKey,
+  STOCK_VISIBLE_M,
   slotOf,
   TRACKER,
   takeItem,
@@ -154,11 +156,18 @@ export const playerRoutes: FastifyPluginAsync<{
         zone: game.zone,
         zoneShrink: game.zoneShrink,
         cornucopia: game.cornucopia,
-        // A point of interest's task shows only to those standing there.
-        hotspots: hotspots.map(({ gameId: _, ...h }) => {
+        // A point of interest's task shows only to those standing there, and what lies at a
+        // place only to those near it (by their last position).
+        hotspots: hotspots.map(({ gameId: _, stock, ...h }) => {
           const spot = freshPosition(tribute);
           const here = spot !== null && atBar(spot, h);
-          return h.kind === 'poi' && !here ? { ...h, task: null } : h;
+          const last = positionOf(tribute);
+          const near = last !== null && distanceM(last, h) <= h.radiusM + STOCK_VISIBLE_M;
+          return {
+            ...h,
+            task: h.kind === 'poi' && !here ? null : h.task,
+            ...(near ? { stock } : {}),
+          };
         }),
         hazards: await hazardsOf(db, game.id),
         total: counts?.total ?? 0,

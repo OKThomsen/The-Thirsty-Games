@@ -12,6 +12,8 @@ import {
   addedItems,
   DEFAULT_POI_TASK,
   startingStock,
+  lootWeightsFor,
+  type LootChances,
   MIN_ZONE_RADIUS_M,
   STARTING_HP,
   MAX_SHRINK_DELAY_MIN,
@@ -43,7 +45,7 @@ import { atBar, freshPosition, lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
 import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
-import { circleSchema, idParams, latLngSchema } from './schemas.js';
+import { circleSchema, idParams, latLngSchema, lootChancesSchema } from './schemas.js';
 
 const tributeParams = {
   type: 'object',
@@ -128,6 +130,7 @@ export const gameRoutes: FastifyPluginAsync<{
             testMode: request.body.testMode ?? false,
             zone: arena.zone,
             cornucopia: arena.cornucopia,
+            loot: arena.loot,
           })
           .returning({ id: games.id });
         if (arena.hotspots.length > 0) {
@@ -138,7 +141,7 @@ export const gameRoutes: FastifyPluginAsync<{
               lat: h.position.lat,
               lng: h.position.lng,
               radiusM: Math.round(h.radiusM),
-              stock: startingStock(h.stock),
+              stock: startingStock(h.stock, Math.random, lootWeightsFor(arena.loot, h.kind)),
               kind: h.kind ?? 'bar',
               task: h.kind === 'poi' ? h.task?.trim() || DEFAULT_POI_TASK : null,
             })),
@@ -716,7 +719,7 @@ export const gameRoutes: FastifyPluginAsync<{
           lat: position.lat,
           lng: position.lng,
           radiusM,
-          stock: startingStock(stock),
+          stock: startingStock(stock, Math.random, lootWeightsFor(game.loot, kind)),
         })
         .returning();
       if (game.status === 'running') {
@@ -991,7 +994,7 @@ export const gameRoutes: FastifyPluginAsync<{
       const game = await runningGame(gameId, reply);
       if (!game) return;
       const bars = await db
-        .select({ id: gameHotspots.id, name: gameHotspots.name })
+        .select({ id: gameHotspots.id, name: gameHotspots.name, kind: gameHotspots.kind })
         .from(gameHotspots)
         .where(
           and(
@@ -1002,7 +1005,9 @@ export const gameRoutes: FastifyPluginAsync<{
         );
       // Each bar gets its own random items.
       for (const bar of bars) {
-        const drop = JSON.stringify(rollItems(request.body.count));
+        const drop = JSON.stringify(
+          rollItems(request.body.count, Math.random, lootWeightsFor(game.loot, bar.kind)),
+        );
         await db
           .update(gameHotspots)
           .set({ stock: sql`${gameHotspots.stock} || ${drop}::jsonb`, restockedAt: new Date() })
@@ -1017,6 +1022,35 @@ export const gameRoutes: FastifyPluginAsync<{
         message: `📦 Airdrop! Fresh supplies at ${listOf(names)}.`,
       });
       hub.gameChanged(gameId);
+      return reply.code(204).send();
+    },
+  );
+
+  /**
+   * The item chances for random loot from now on (new places, airdrops), for bars and points of
+   * interest. Any time, also mid-game. null: back to the default table.
+   */
+  app.put<{ Params: { id: number }; Body: { loot: LootChances | null } }>(
+    '/games/:id/loot',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['loot'],
+          additionalProperties: false,
+          properties: { loot: lootChancesSchema },
+        },
+      },
+    },
+    async (request, reply) => {
+      const [row] = await db
+        .update(games)
+        .set({ loot: request.body.loot })
+        .where(eq(games.id, request.params.id))
+        .returning({ id: games.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gameChanged(row.id);
       return reply.code(204).send();
     },
   );

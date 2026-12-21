@@ -473,7 +473,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
 
       {me.alive && atBar && (
         <PlaceCard
-          place={atBar}
+          place={{ ...atBar, stock: atBar.stock ?? [] }}
           last={data.photos?.find((ph) => ph.hotspotId === atBar.id) ?? null}
           needed={data.photoNeeded?.includes(atBar.id) ?? false}
           items={me.items}

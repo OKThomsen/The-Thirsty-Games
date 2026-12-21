@@ -1,3 +1,4 @@
+import type { HotspotKind } from './arena.js';
 import { BACKPACK_SLOTS, DEFAULT_WEAPON, ITEMS, itemByKey, MAX_WEAPONS } from './items.js';
 
 /** What bars stock, and how likely each is (weights, not percentages). */
@@ -14,20 +15,67 @@ export const LOOT_TABLE: readonly { key: string; weight: number }[] = [
   { key: 'trident', weight: 2 },
 ];
 
-/** Picks an item from the loot table. `random` returns [0, 1), like Math.random. */
-export function rollLoot(random: () => number = Math.random): string {
-  const total = LOOT_TABLE.reduce((sum, entry) => sum + entry.weight, 0);
+/** How likely each item is to be rolled (weights, not percentages), by item key. */
+export type LootWeights = Record<string, number>;
+
+/** The gamemaster's loot weights, separately for bars and points of interest. */
+export interface LootChances {
+  bar: LootWeights;
+  poi: LootWeights;
+}
+
+/** The highest weight the gamemaster can give one item. */
+export const MAX_LOOT_WEIGHT = 100;
+
+/** The loot table as weights. */
+export const DEFAULT_LOOT_WEIGHTS: LootWeights = Object.fromEntries(
+  LOOT_TABLE.map((e) => [e.key, e.weight]),
+);
+
+/** The weights for one kind of place: the gamemaster's if set, else the default table. */
+export const lootWeightsFor = (
+  chances: LootChances | null | undefined,
+  kind: HotspotKind = 'bar',
+): LootWeights => chances?.[kind] ?? DEFAULT_LOOT_WEIGHTS;
+
+/** The table to roll from: items with a weight above 0 (the default table if there are none). */
+function tableOf(weights: LootWeights | undefined): readonly { key: string; weight: number }[] {
+  if (!weights) return LOOT_TABLE;
+  const table = Object.entries(weights)
+    .filter(([key, weight]) => weight > 0 && itemByKey(key) && key !== DEFAULT_WEAPON)
+    .map(([key, weight]) => ({ key, weight }));
+  return table.length > 0 ? table : LOOT_TABLE;
+}
+
+/** Each item's chance (0–100 %) of being the one rolled. */
+export function lootPercentages(weights: LootWeights | undefined): Record<string, number> {
+  const table = tableOf(weights);
+  const total = table.reduce((sum, entry) => sum + entry.weight, 0);
+  return Object.fromEntries(table.map((e) => [e.key, (e.weight / total) * 100]));
+}
+
+/**
+ * Picks an item from the loot table, or from `weights` when given. `random` returns [0, 1),
+ * like Math.random.
+ */
+export function rollLoot(random: () => number = Math.random, weights?: LootWeights): string {
+  const table = tableOf(weights);
+  const total = table.reduce((sum, entry) => sum + entry.weight, 0);
   let roll = random() * total;
-  for (const entry of LOOT_TABLE) {
+  for (const entry of table) {
     roll -= entry.weight;
     if (roll < 0) return entry.key;
   }
-  return LOOT_TABLE[LOOT_TABLE.length - 1]!.key;
+  return table[table.length - 1]!.key;
 }
 
 /** `count` random items: a bar's stock, or an airdrop. */
-export function rollItems(count: number, random: () => number = Math.random): string[] {
-  return Array.from({ length: count }, () => rollLoot(random));
+export function rollItems(
+  count: number,
+  random: () => number = Math.random,
+  weights?: LootWeights,
+): string[] {
+  return Array.from({ length: count }, () => rollLoot(random, weights));
 }
 
 /** Every item but fists (which everyone always has): what can be given, carried or stocked. */
@@ -49,9 +97,16 @@ export const presetLoot = (stock: readonly string[] | undefined): string[] =>
 export function startingStock(
   stock: readonly string[] | undefined,
   random: () => number = Math.random,
+  weights?: LootWeights,
 ): string[] {
-  return presetLoot(stock).map((key) => (key === RANDOM_ITEM ? rollLoot(random) : key));
+  return presetLoot(stock).map((key) => (key === RANDOM_ITEM ? rollLoot(random, weights) : key));
 }
+
+/**
+ * How far (metres, beyond a place's own radius) a player can be and still see what lies there:
+ * close enough to decide whether to go in for a drink.
+ */
+export const STOCK_VISIBLE_M = 100;
 
 /** Where an item is carried: weapons in the hands, everything else in the backpack. */
 export type Slot = 'hands' | 'backpack';

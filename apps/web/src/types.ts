@@ -1,4 +1,12 @@
-import type { Circle, Hazard, Hotspot, LatLng, Recap, ZoneShrink } from '@thirsty/core';
+import type {
+  Circle,
+  Hazard,
+  Hotspot,
+  LatLng,
+  LootChances,
+  Recap,
+  ZoneShrink,
+} from '@thirsty/core';
 
 export interface Position {
   lat: number;
@@ -67,6 +75,8 @@ export interface GameState {
   /** The zone before the current shrink; see zoneAt for the zone now. */
   zone: Circle;
   zoneShrink: ZoneShrink | null;
+  /** Item chances for random loot at bars and points of interest; null: the default table. */
+  loot: LootChances | null;
   cornucopia: LatLng;
   startedAt: string | null;
   finishedAt: string | null;
@@ -130,6 +140,7 @@ export interface Arena {
   zone: Circle;
   cornucopia: LatLng;
   hotspots: Hotspot[];
+  loot: LootChances | null;
   updatedAt: string;
 }
 
@@ -161,7 +172,8 @@ export interface MyGame {
     zone: Circle;
     zoneShrink: ZoneShrink | null;
     cornucopia: LatLng;
-    hotspots: GameHotspot[];
+    /** `stock` only for places near the player (within STOCK_VISIBLE_M of their edge). */
+    hotspots: (Omit<GameHotspot, 'stock'> & { stock?: string[] })[];
     hazards: Hazard[];
     /** Tributes in the game, and how many haven't been announced as fallen. */
     total: number;

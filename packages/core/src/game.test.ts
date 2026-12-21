@@ -6,6 +6,9 @@ import {
   giveItem,
   hasRoomFor,
   LOOT_TABLE,
+  lootPercentages,
+  lootWeightsFor,
+  DEFAULT_LOOT_WEIGHTS,
   addedItems,
   photoNeeded,
   presetLoot,
@@ -22,6 +25,23 @@ describe('loot', () => {
   it('maps the whole random range onto the table', () => {
     expect(rollLoot(() => 0)).toBe(LOOT_TABLE[0]!.key);
     expect(rollLoot(() => 0.999999)).toBe(LOOT_TABLE[LOOT_TABLE.length - 1]!.key);
+  });
+
+  it('rolls only items the gamemaster gave a weight', () => {
+    const weights = { knife: 1, bow: 3, bread: 0 };
+    expect(rollLoot(() => 0, weights)).toBe('knife');
+    expect(rollLoot(() => 0.3, weights)).toBe('bow');
+    expect(rollItems(50, Math.random, weights).every((k) => k === 'knife' || k === 'bow')).toBe(
+      true,
+    );
+    expect(startingStock([RANDOM_ITEM], () => 0.99, weights)).toEqual(['bow']);
+    expect(lootPercentages(weights)).toEqual({ knife: 25, bow: 75 });
+  });
+
+  it('falls back to the default table when every weight is 0', () => {
+    expect(rollLoot(() => 0, { knife: 0 })).toBe(LOOT_TABLE[0]!.key);
+    expect(lootWeightsFor(null, 'poi')).toBe(DEFAULT_LOOT_WEIGHTS);
+    expect(lootWeightsFor({ bar: { knife: 1 }, poi: { bow: 1 } }, 'poi')).toEqual({ bow: 1 });
   });
 
   it('holds back a weapon when both hands are full', () => {

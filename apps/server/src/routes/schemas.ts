@@ -1,4 +1,4 @@
-import { RANDOM_ITEM, STOCK_KEYS } from '@thirsty/core';
+import { MAX_LOOT_WEIGHT, RANDOM_ITEM, STOCK_KEYS } from '@thirsty/core';
 
 /** JSON schemas shared by routes. */
 export const idParams = {
@@ -27,6 +27,22 @@ export const circleSchema = {
   },
 } as const;
 
+const lootWeightsSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: Object.fromEntries(
+    STOCK_KEYS.map((key) => [key, { type: 'integer', minimum: 0, maximum: MAX_LOOT_WEIGHT }]),
+  ),
+} as const;
+
+/** Loot weights for bars and points of interest, or null for the default table. */
+export const lootChancesSchema = {
+  type: ['object', 'null'],
+  required: ['bar', 'poi'],
+  additionalProperties: false,
+  properties: { bar: lootWeightsSchema, poi: lootWeightsSchema },
+} as const;
+
 export const arenaSchema = {
   type: 'object',
   required: ['name', 'zone', 'cornucopia', 'hotspots'],
@@ -35,6 +51,7 @@ export const arenaSchema = {
     name: { type: 'string', minLength: 1, maxLength: 80 },
     zone: circleSchema,
     cornucopia: latLngSchema,
+    loot: lootChancesSchema,
     hotspots: {
       type: 'array',
       maxItems: 200,

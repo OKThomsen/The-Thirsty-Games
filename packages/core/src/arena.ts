@@ -1,4 +1,5 @@
 import type { Circle, LatLng } from './geo.js';
+import type { LootChances } from './loot.js';
 
 /**
  * What a hotspot is: a bar, or a point of interest, where a tribute must take a photo before they
@@ -30,6 +31,8 @@ export interface ArenaLayout {
   zone: Circle;
   cornucopia: LatLng;
   hotspots: Hotspot[];
+  /** How likely each item is in random loot, for bars and points of interest. Left out: defaults. */
+  loot?: LootChances | null;
 }
 
 export const DEFAULT_HOTSPOT_RADIUS_M = 40;

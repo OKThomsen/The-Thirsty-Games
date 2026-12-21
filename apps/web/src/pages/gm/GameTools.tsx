@@ -1,5 +1,6 @@
-import { DEFAULT_WEAPON, ITEMS, type Circle as ZoneCircle } from '@thirsty/core';
+import { DEFAULT_WEAPON, ITEMS, type Circle as ZoneCircle, type LootChances } from '@thirsty/core';
 import { useState } from 'react';
+import { LootChancesPanel } from '../../components/LootChancesPanel';
 import type { GameState } from '../../types';
 
 /** Runs a gamemaster action on this game (POST unless a method is given). */
@@ -274,6 +275,43 @@ export function HazardTool({
           </div>
         </div>
       )}
+    </details>
+  );
+}
+
+/**
+ * The item chances for random loot in this game, for bars and points of interest. Changes count
+ * from the moment they're saved: new places and airdrops roll with them.
+ */
+export function LootTool({ state, act }: { state: GameState; act: GameAction }) {
+  const [draft, setDraft] = useState<LootChances | null>(null);
+  return (
+    <details className="tool">
+      <summary>🎲 Item chances</summary>
+      <p className="muted small">
+        How likely each item is in random loot from now on: new places and airdrops. Items already
+        lying at places stay.
+      </p>
+      <LootChancesPanel value={draft ?? state.loot} onChange={setDraft} />
+      <div className="row">
+        <button
+          className="primary"
+          disabled={draft === null}
+          onClick={() =>
+            act(
+              { path: '/loot', method: 'PUT', body: { loot: draft } },
+              { onSuccess: () => setDraft(null) },
+            )
+          }
+        >
+          Save chances
+        </button>
+        {draft !== null && (
+          <button className="ghost" onClick={() => setDraft(null)}>
+            Undo changes
+          </button>
+        )}
+      </div>
     </details>
   );
 }

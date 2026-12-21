@@ -100,6 +100,15 @@ const icon = (className: string, html: string, size = 30) =>
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** "📦 +3" above a place: how many items lie there. */
+const stockBadge = (count: number) =>
+  L.divIcon({
+    className: `stock-badge${count === 0 ? ' empty' : ''}`,
+    html: `<span>📦 +${count}</span>`,
+    iconSize: [64, 20],
+    iconAnchor: [32, 38],
+  });
+
 export const icons = {
   bar: icon('pin-bar', '🍺'),
   poi: icon('pin-poi', '📸'),
@@ -181,6 +190,10 @@ export function Bars({
               fillOpacity: selected === h.id ? 0.25 : 0.12,
             }}
           />
+          {/* The gamemaster and /live see every place's count; players only those near them. */}
+          {h.stock !== undefined && !h.ruined && (
+            <Marker position={h} icon={stockBadge(h.stock.length)} interactive={false} />
+          )}
           <Marker
             position={h}
             icon={h.ruined ? icons.ruin : h.kind === 'poi' ? icons.poi : icons.bar}

@@ -78,6 +78,18 @@ gamemaster can set or remove anyone's picture and rename players under **Players
 change the picture from a tribute's **✎ Edit** on a game page. Pictures are kept in the `photos`
 volume (`avatars/`) and only shown to people who are logged in.
 
+## Item chances and what players can see
+
+In the arena editor, **🎲 Item chances for random loot** sets how likely each item is when a
+random item is rolled, separately for bars and points of interest (a weight per item; 0 = never;
+the share is shown as a percentage). A game copies them from its arena, and **🎲 Item chances** on
+the game page changes them at any time, also mid-game: new places and airdrops roll with the new
+chances, items already lying somewhere stay.
+
+On the gamemaster's map and on `/live`, every place shows **📦 +N**: how many items lie there.
+Players only see what a place holds (and its 📦 count) within 100 m of its edge, so they can
+decide whether a drink there is worth it.
+
 ## The fallen and the 📡 Tracker
 
 A fallen tribute's marker turns grey and stays where they fell: their phone stops sending its
