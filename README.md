@@ -34,7 +34,7 @@ docker compose exec app node apps/server/dist/cli/seed.js remove   # take it out
 | `/` | players | Their game: map, own position, HP, gear |
 | `/gm` | gamemaster | Games, arenas, player approval |
 | `/gm/arenas/new` | gamemaster | Arena editor: zone, cornucopia, bar pins |
-| `/live` | gamemaster (flatscreen) | Map following the zone, every tribute's HP and gear, and the photos and videos coming in |
+| `/live` | gamemaster (flatscreen) | Map following the zone, every tribute's HP and gear, and the photos and videos coming in. With no game running: a guide to every item and hazard |
 
 ## Develop without rebuilding the image
 
@@ -93,6 +93,8 @@ volume (`avatars/`) and only shown to people who are logged in.
 - **Spycam** (used up): planted the same way. While another tribute's fresh position is at that
   place, the planter sees them on their map (violet ring) and in a list. The gamemaster and
   `/live` see 📹 above the place.
+- **Scanner** (used up): used at the bar or point of interest the player is standing at, it tells
+  them whether (and how many) mines are planted there, without setting anything off.
 
 ## Item chances and what players can see
 

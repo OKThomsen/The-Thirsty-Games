@@ -1860,3 +1860,118 @@ ul.plain {
   padding: 0;
   margin: 0.2rem 0 0;
 }
+
+/* /live between games: the item and hazard guide */
+.guide {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 38vw 1fr;
+  gap: 2rem;
+  padding: 2rem 2.5rem;
+  overflow: hidden;
+  background: radial-gradient(circle at 20% 20%, #2a1a12, var(--bg, #111) 60%);
+}
+.guide-spotlight {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.guide-spotlight .title {
+  font-size: 3rem;
+  margin: 0;
+}
+.guide-tagline {
+  color: var(--muted);
+  font-size: 1.3rem;
+  margin: 0.2rem 0 2rem;
+}
+.guide-spot-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 2rem;
+  border: 1px solid var(--gold);
+  border-radius: 18px;
+  background: rgba(23, 23, 27, 0.8);
+  animation: guide-in 0.8s ease-out both;
+}
+@keyframes guide-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.guide-section {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.9rem;
+}
+.guide-spot-icon {
+  font-size: 7rem;
+  line-height: 1.1;
+}
+.guide-spot-card h2 {
+  font-family: Cinzel, serif;
+  font-size: 2.6rem;
+  margin: 0;
+}
+.guide-spot-text {
+  font-size: 1.5rem;
+  line-height: 1.4;
+  margin: 0;
+}
+.guide-meta {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin: 0;
+}
+.guide-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 1rem 1.5rem;
+  min-height: 0;
+  overflow: hidden;
+}
+.guide-group h3 {
+  margin: 0 0 0.4rem;
+  color: var(--gold);
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.guide-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.guide-group li {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: 0.4rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition:
+    background 0.4s,
+    border-color 0.4s;
+}
+.guide-group li.on {
+  background: rgba(217, 166, 46, 0.12);
+  border-color: var(--gold);
+}
+.guide-icon {
+  font-size: 1.4rem;
+  text-align: center;
+}
+.guide-text {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.3;
+}

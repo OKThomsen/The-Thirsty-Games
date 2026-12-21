@@ -19,6 +19,7 @@ import { BattleList } from '../components/BattleList';
 import { LiveShowcase, LiveStrip, type LiveMediaItem } from '../components/LiveMedia';
 import { LiveRoster } from '../components/LiveRoster';
 import { News } from '../components/News';
+import { ItemGuide } from '../components/ItemGuide';
 import type { FallenEvent, GameState } from '../types';
 
 /** An announcement this recent still plays when /live is opened. */
@@ -124,8 +125,9 @@ export function LivePage() {
     );
   }
   const game = live.data?.game;
-  if (!game)
-    return <main className="center muted">{live.isLoading ? 'Loading…' : 'No game yet.'}</main>;
+  if (live.isLoading) return <main className="center muted">Loading…</main>;
+  // Between games: what the arena holds, instead of the last game.
+  if (!game || game.status !== 'running') return <ItemGuide />;
 
   const tributes = [...game.tributes].sort(
     (a, b) => Number(b.alive) - Number(a.alive) || b.hp - a.hp || a.name.localeCompare(b.name),
