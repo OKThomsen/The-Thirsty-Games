@@ -1,5 +1,5 @@
 import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
-import { BAR_PHOTO_TASK, ODENSE } from '@thirsty/core';
+import { BAR_PHOTO_TASK, districtShapes, ODENSE, type Districts } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -7,6 +7,7 @@ import {
   Circle,
   MapContainer,
   Marker,
+  Polygon,
   Popup,
   TileLayer,
   Tooltip,
@@ -16,10 +17,14 @@ import {
 import type { Position } from '../types';
 import { itemIcon, itemName, timeAgo } from '../format';
 
-/** OpenStreetMap's own tiles: free, no API key. Darkened with CSS (.map .leaflet-tile-pane). */
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+/**
+ * CARTO's Voyager map without any labels (OpenStreetMap data, free, no API key): streets, parks
+ * and water, but no shop, street or place names, so only the arena's own places and districts
+ * are named. Darkened with CSS (.map .leaflet-tile-pane).
+ */
+const TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png';
 const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
 export function BaseMap({
   children,
@@ -34,7 +39,7 @@ export function BaseMap({
 }) {
   return (
     <MapContainer center={center} zoom={zoom} className={className} zoomControl>
-      <TileLayer url={TILES} attribution={ATTRIBUTION} maxZoom={19} />
+      <TileLayer url={TILES} attribution={ATTRIBUTION} subdomains="abcd" maxZoom={20} />
       {children}
     </MapContainer>
   );
@@ -219,6 +224,86 @@ export const icons = {
       iconAnchor: [6, 6],
     }),
 };
+
+/** Colours of the districts, in the order their names were added. */
+export const DISTRICT_COLORS = [
+  '#3fae5a',
+  '#e8d9a0',
+  '#a36aa0',
+  '#8fd3e8',
+  '#e08a4a',
+  '#5f86d6',
+  '#d4d45a',
+  '#d65f7a',
+];
+export const districtColor = (index: number) =>
+  index < 0 ? '#888' : DISTRICT_COLORS[index % DISTRICT_COLORS.length]!;
+
+const districtLabel = (name: string, color: string, editable: boolean) =>
+  L.divIcon({
+    className: `district-label${editable ? ' editable' : ''}`,
+    html: `<span style="--district:${color}">${escapeHtml(name)}</span>`,
+    iconSize: [0, 0],
+  });
+
+/**
+ * The arena's districts: each part filled in its colour with its name written where the label
+ * was put. With `onMoveName` the names can be dragged (the arena editor); a part with no name
+ * inside it is grey.
+ */
+export function DistrictLayer({
+  area,
+  districts,
+  onMoveName,
+  onSelectName,
+}: {
+  area: ZoneCircle;
+  districts: Districts | null | undefined;
+  onMoveName?: (index: number, at: LatLng) => void;
+  onSelectName?: (index: number) => void;
+}) {
+  if (!districts) return null;
+  const shapes = districtShapes(area, districts);
+  return (
+    <>
+      {shapes.map((shape, i) => (
+        <Polygon
+          key={`${i}-${shape.outline.length}`}
+          positions={shape.outline}
+          interactive={false}
+          pathOptions={{
+            color: districtColor(shape.index),
+            weight: 2,
+            opacity: 0.7,
+            fillOpacity: shape.index < 0 ? 0.04 : 0.12,
+            dashArray: shape.index < 0 ? '4 6' : undefined,
+          }}
+        />
+      ))}
+      {districts.names.map((n, i) => (
+        <Marker
+          key={i}
+          position={n.at}
+          icon={districtLabel(n.name, districtColor(i), onMoveName !== undefined)}
+          draggable={onMoveName !== undefined}
+          interactive={onMoveName !== undefined}
+          zIndexOffset={-500}
+          eventHandlers={
+            onMoveName
+              ? {
+                  click: () => onSelectName?.(i),
+                  dragend: (e) => {
+                    const { lat, lng } = (e.target as L.Marker).getLatLng();
+                    onMoveName(i, { lat, lng });
+                  },
+                }
+              : {}
+          }
+        />
+      ))}
+    </>
+  );
+}
 
 export function Zone({ zone }: { zone: ZoneCircle }) {
   return (

@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { api, ApiError } from '../api';
 import { Bars, BaseMap, Cornucopia, FitZone, Zone } from '../components/GameMap';
 import { MediaPreview } from '../components/Media';
-import { formatClock, formatDate, formatDistance, formatDuration } from '../format';
+import { formatClock, formatDate, formatDistance, formatDuration, whereTaken } from '../format';
 import type { PublicRecap } from '../types';
 
 /** A finished game, for everyone: the winner, the recap video, awards, the table and the story. */
@@ -158,9 +158,14 @@ export function RecapPage() {
           <div className="photo-grid">
             {data.photos.map((p) => (
               <a key={p.id} href={`/api/photos/${p.id}`} target="_blank" rel="noreferrer">
-                <MediaPreview id={p.id} type={p.type} alt={`${name(p.tributeId)} at ${p.place}`} />
+                <MediaPreview
+                  id={p.id}
+                  type={p.type}
+                  alt={`${name(p.tributeId)}: ${whereTaken(p.place, p.district)}`}
+                />
                 <span className="small">
-                  {name(p.tributeId)} · {p.place} · {formatClock(p.createdAt)}
+                  {name(p.tributeId)} · {whereTaken(p.place, p.district)} ·{' '}
+                  {formatClock(p.createdAt)}
                 </span>
               </a>
             ))}

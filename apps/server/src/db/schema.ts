@@ -17,6 +17,7 @@ import type {
   Death,
   Hotspot,
   LatLng,
+  Districts,
   LootChances,
   PenaltyLog,
   TributeStats,
@@ -92,6 +93,8 @@ export const arenas = pgTable('arenas', {
   hotspots: jsonb('hotspots').$type<Hotspot[]>().notNull().default([]),
   /** Item weights for random loot at bars and points of interest; null: the default table. */
   loot: jsonb('loot').$type<LootChances>(),
+  /** The arena cut into named districts; null: none. */
+  districts: jsonb('districts').$type<Districts>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -114,6 +117,9 @@ export const games = pgTable('games', {
   cornucopia: jsonb('cornucopia').$type<LatLng>().notNull(),
   /** Item weights for random loot (copied from the arena, changeable mid-game); null: default. */
   loot: jsonb('loot').$type<LootChances>(),
+  /** The arena's districts, cut from its zone as it was at creation (startZone). */
+  districts: jsonb('districts').$type<Districts>(),
+  startZone: jsonb('start_zone').$type<Circle>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -390,12 +396,13 @@ export const gamePhotos = pgTable(
     gameId: integer('game_id')
       .notNull()
       .references(() => games.id, { onDelete: 'cascade' }),
-    hotspotId: integer('hotspot_id')
-      .notNull()
-      .references(() => gameHotspots.id, { onDelete: 'cascade' }),
+    /** The place it was taken at (unlocking its items); null: taken anywhere else. */
+    hotspotId: integer('hotspot_id').references(() => gameHotspots.id, { onDelete: 'cascade' }),
     tributeId: integer('tribute_id')
       .notNull()
       .references(() => tributes.id, { onDelete: 'cascade' }),
+    /** The district the tribute was in (by their last position), if any. */
+    district: text('district'),
     /** File name in PHOTOS_DIR. */
     file: text('file').notNull(),
     type: text('type').notNull(),
@@ -454,6 +461,8 @@ export const battleVideos = pgTable(
     tributeId: integer('tribute_id')
       .notNull()
       .references(() => tributes.id, { onDelete: 'cascade' }),
+    /** The district the fight was in, if any. */
+    district: text('district'),
     status: text('status', { enum: ['recording', 'processing', 'ready'] })
       .notNull()
       .default('recording'),

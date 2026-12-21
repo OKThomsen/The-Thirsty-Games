@@ -1,4 +1,11 @@
-import { MAX_LOOT_WEIGHT, RANDOM_ITEM, STOCK_KEYS } from '@thirsty/core';
+import {
+  MAX_CUT_POINTS,
+  MAX_CUTS,
+  MAX_DISTRICT_NAMES,
+  MAX_LOOT_WEIGHT,
+  RANDOM_ITEM,
+  STOCK_KEYS,
+} from '@thirsty/core';
 
 /** JSON schemas shared by routes. */
 export const idParams = {
@@ -43,6 +50,30 @@ export const lootChancesSchema = {
   properties: { bar: lootWeightsSchema, poi: lootWeightsSchema },
 } as const;
 
+/** The arena cut into named districts, or null for none. */
+export const districtsSchema = {
+  type: ['object', 'null'],
+  required: ['cuts', 'names'],
+  additionalProperties: false,
+  properties: {
+    cuts: {
+      type: 'array',
+      maxItems: MAX_CUTS,
+      items: { type: 'array', minItems: 2, maxItems: MAX_CUT_POINTS, items: latLngSchema },
+    },
+    names: {
+      type: 'array',
+      maxItems: MAX_DISTRICT_NAMES,
+      items: {
+        type: 'object',
+        required: ['name', 'at'],
+        additionalProperties: false,
+        properties: { name: { type: 'string', minLength: 1, maxLength: 60 }, at: latLngSchema },
+      },
+    },
+  },
+} as const;
+
 export const arenaSchema = {
   type: 'object',
   required: ['name', 'zone', 'cornucopia', 'hotspots'],
@@ -52,6 +83,7 @@ export const arenaSchema = {
     zone: circleSchema,
     cornucopia: latLngSchema,
     loot: lootChancesSchema,
+    districts: districtsSchema,
     hotspots: {
       type: 'array',
       maxItems: 200,

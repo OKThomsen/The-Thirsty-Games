@@ -127,6 +127,13 @@
       "when": 1797858760115,
       "tag": "0017_primary_weapon",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797860908320,
+      "tag": "0018_districts",
+      "breakpoints": true
     }
   ]
 }

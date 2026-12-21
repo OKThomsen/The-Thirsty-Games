@@ -10,15 +10,24 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type L from 'leaflet';
 import { useEffect, useState } from 'react';
-import { Circle, Marker, Tooltip } from 'react-leaflet';
+import { Circle, CircleMarker, Marker, Polyline, Tooltip } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api';
-import { BaseMap, FitZone, icons, MapClick, placeColor, Zone } from '../../components/GameMap';
+import {
+  BaseMap,
+  DistrictLayer,
+  districtColor,
+  FitZone,
+  icons,
+  MapClick,
+  placeColor,
+  Zone,
+} from '../../components/GameMap';
 import type { Arena } from '../../types';
 import { ItemListEditor } from './TributeEditor';
 import { LootChancesPanel } from '../../components/LootChancesPanel';
 
-type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia';
+type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia' | 'cut' | 'name';
 type Draft = ArenaLayout & { name: string };
 
 const blank: Draft = {
@@ -39,6 +48,8 @@ const TOOL_LABEL: Record<Tool, string> = {
   poi: '📸 Add points of interest',
   zone: '⭕ Zone centre',
   cornucopia: '🏛️ Cornucopia',
+  cut: '✂️ Cut districts',
+  name: '🏷️ Name districts',
 };
 
 const TOOL_HELP: Record<Tool, string> = {
@@ -48,6 +59,8 @@ const TOOL_HELP: Record<Tool, string> = {
   poi: 'Click the map to add a point of interest: players take a photo there to unlock its items.',
   zone: 'Click the map to move the centre of the play zone.',
   cornucopia: 'Click the map to place the cornucopia (where the game starts).',
+  cut: 'Click points from the zone edge, across, to the edge on the other side (or to another cut), then Finish cut. Ends just short of an edge still reach it.',
+  name: 'Click inside a part of the zone to name it. Drag names to move them: the part a name sits in gets it.',
 };
 
 /** Design an arena: the play zone, the cornucopia and the bars (hotspots). */
@@ -64,13 +77,17 @@ export function ArenaEditorPage() {
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The cut being drawn, point by point. */
+  const [drawing, setDrawing] = useState<LatLng[]>([]);
+  /** The district name being edited in the list. */
+  const [nameOf, setNameOf] = useState<number | null>(null);
   /** The bar whose loot is open in the list. */
   const [lootOf, setLootOf] = useState<number | null>(null);
 
   useEffect(() => {
     if (existing.data && !draft) {
-      const { name, zone, cornucopia, hotspots, loot } = existing.data;
-      setDraft({ name, zone, cornucopia, hotspots, loot });
+      const { name, zone, cornucopia, hotspots, loot, districts } = existing.data;
+      setDraft({ name, zone, cornucopia, hotspots, loot, districts });
     }
   }, [existing.data, draft]);
 
@@ -103,6 +120,20 @@ export function ArenaEditorPage() {
   const updateBar = (index: number, change: Partial<Draft['hotspots'][number]>) =>
     update({ hotspots: draft.hotspots.map((h, i) => (i === index ? { ...h, ...change } : h)) });
 
+  const districts = draft.districts ?? { cuts: [], names: [] };
+  const updateDistricts = (change: Partial<typeof districts>) => {
+    const next = { ...districts, ...change };
+    update({ districts: next.cuts.length === 0 && next.names.length === 0 ? null : next });
+  };
+  const finishCut = () => {
+    if (drawing.length >= 2) updateDistricts({ cuts: [...districts.cuts, drawing] });
+    setDrawing([]);
+  };
+  const pickTool = (t: Tool) => {
+    if (tool === 'cut' && t !== 'cut') setDrawing([]);
+    setTool(t);
+  };
+
   /** Opens a place's settings in the list and scrolls to it. */
   const select = (index: number) => {
     setLootOf(index);
@@ -119,6 +150,17 @@ export function ArenaEditorPage() {
   const onMapClick = (point: LatLng) => {
     // The hand: clicking the map itself does nothing.
     if (tool === 'select') return;
+    if (tool === 'cut') {
+      setDrawing([...drawing, point]);
+      return;
+    }
+    if (tool === 'name') {
+      updateDistricts({
+        names: [...districts.names, { name: `District ${districts.names.length + 1}`, at: point }],
+      });
+      setNameOf(districts.names.length);
+      return;
+    }
     if (tool === 'bar' || tool === 'poi') {
       const same = draft.hotspots.filter((h) => (h.kind ?? 'bar') === tool).length;
       update({
@@ -156,13 +198,88 @@ export function ArenaEditorPage() {
           onChange={(e) => update({ name: e.target.value })}
         />
         <div className="tools">
-          {(['select', 'bar', 'poi', 'zone', 'cornucopia'] as const).map((t) => (
-            <button key={t} className={tool === t ? 'primary' : ''} onClick={() => setTool(t)}>
+          {(['select', 'bar', 'poi', 'zone', 'cornucopia', 'cut', 'name'] as const).map((t) => (
+            <button key={t} className={tool === t ? 'primary' : ''} onClick={() => pickTool(t)}>
               {TOOL_LABEL[t]}
             </button>
           ))}
         </div>
         <p className="muted small">{TOOL_HELP[tool]}</p>
+        {tool === 'cut' && (
+          <div className="row">
+            <button className="primary small" disabled={drawing.length < 2} onClick={finishCut}>
+              ✓ Finish cut ({drawing.length} points)
+            </button>
+            <button
+              className="small"
+              disabled={drawing.length === 0}
+              onClick={() => setDrawing(drawing.slice(0, -1))}
+            >
+              ↶ Undo point
+            </button>
+            <button
+              className="ghost small"
+              disabled={drawing.length === 0}
+              onClick={() => setDrawing([])}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        <details className="loot-details" open={tool === 'cut' || tool === 'name' || undefined}>
+          <summary>
+            🗺️ Districts ({districts.names.length} named, {districts.cuts.length} cuts)
+          </summary>
+          <p className="muted small">
+            Cut the zone into parts and name them (Midtbyen, Eventyrhaven…). Photos and videos are
+            tagged with the district they were taken in.
+          </p>
+          <ul className="bar-list">
+            {districts.names.map((n, i) => (
+              <li key={i} className={nameOf === i ? 'selected' : ''}>
+                <span className="district-swatch" style={{ background: districtColor(i) }} />
+                <input
+                  value={n.name}
+                  maxLength={60}
+                  autoFocus={nameOf === i}
+                  onFocus={() => setNameOf(i)}
+                  onChange={(e) =>
+                    updateDistricts({
+                      names: districts.names.map((x, j) =>
+                        j === i ? { ...x, name: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
+                <button
+                  className="ghost"
+                  title="Remove name"
+                  onClick={() =>
+                    updateDistricts({ names: districts.names.filter((_, j) => j !== i) })
+                  }
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+            {districts.cuts.map((c, i) => (
+              <li key={`cut-${i}`}>
+                <span className="muted small">
+                  ✂️ Cut {i + 1} ({c.length} points)
+                </span>
+                <button
+                  className="ghost"
+                  title="Remove cut"
+                  onClick={() =>
+                    updateDistricts({ cuts: districts.cuts.filter((_, j) => j !== i) })
+                  }
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
         <label>
           Zone radius: {Math.round(draft.zone.radiusM)} m
           <input
@@ -278,6 +395,42 @@ export function ArenaEditorPage() {
           <FitZone zone={id === undefined ? undefined : draft.zone} />
           <MapClick onClick={onMapClick} />
           <Zone zone={draft.zone} />
+          <DistrictLayer
+            area={draft.zone}
+            districts={districts}
+            onSelectName={setNameOf}
+            onMoveName={(i, at) =>
+              updateDistricts({
+                names: districts.names.map((x, j) => (j === i ? { ...x, at } : x)),
+              })
+            }
+          />
+          {districts.cuts.map((c, i) => (
+            <Polyline
+              key={i}
+              positions={c}
+              interactive={false}
+              pathOptions={{ color: '#fff', weight: 1, opacity: 0.5, dashArray: '2 4' }}
+            />
+          ))}
+          {drawing.length > 0 && (
+            <>
+              <Polyline
+                positions={drawing}
+                interactive={false}
+                pathOptions={{ color: '#d9a62e', weight: 3, dashArray: '6 4' }}
+              />
+              {drawing.map((p, i) => (
+                <CircleMarker
+                  key={i}
+                  center={p}
+                  radius={4}
+                  interactive={false}
+                  pathOptions={{ color: '#d9a62e', fillOpacity: 1 }}
+                />
+              ))}
+            </>
+          )}
           <Marker
             position={draft.cornucopia}
             icon={icons.cornucopia}

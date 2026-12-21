@@ -14,13 +14,13 @@ import { MediaPreview } from './Media';
  */
 /** Sends a photo or video with upload progress (videos can be large). Resolves to an error code. */
 function send(
-  hotspotId: number,
+  hotspotId: number | null,
   file: Blob,
   onProgress: (fraction: number) => void,
 ): Promise<string | null> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', `/api/me/photos/${hotspotId}`);
+    xhr.open('PUT', hotspotId === null ? '/api/me/photos' : `/api/me/photos/${hotspotId}`);
     xhr.setRequestHeader('Content-Type', file.type || 'image/jpeg');
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
@@ -34,6 +34,83 @@ function send(
     xhr.onerror = () => resolve('network');
     xhr.send(file);
   });
+}
+
+/**
+ * 📸 photo and 🎥 video buttons that upload what the phone takes: at a place (unlocking its
+ * items) or, with hotspotId null, anywhere.
+ */
+export function CameraButtons({
+  hotspotId,
+  prominent = false,
+  labels = prominent ? ['Take a photo', 'Film a video'] : ['Another photo', 'Another video'],
+  onDone,
+}: {
+  hotspotId: number | null;
+  /** Big buttons: the photo is what the player came for. */
+  prominent?: boolean;
+  labels?: [string, string];
+  /** After a successful upload. */
+  onDone?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const uploading = progress !== null;
+
+  const upload = async (file: File) => {
+    setProgress(0);
+    setError(null);
+    // Photos are shrunk on the phone; videos go as recorded.
+    const body = file.type.startsWith('video/') ? file : await shrink(file);
+    const failed = await send(hotspotId, body, setProgress);
+    if (failed === 'too_large') setError('That video is too long. Keep it under a few minutes.');
+    else if (failed === 'network')
+      setError('It did not upload. Check your connection and try again.');
+    else if (failed) setError(errorText[failed] ?? 'It did not upload. Try again.');
+    else onDone?.();
+    await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
+    setProgress(null);
+  };
+
+  const picker = (ref: React.RefObject<HTMLInputElement | null>, accept: string) => (
+    <input
+      ref={ref}
+      type="file"
+      accept={accept}
+      capture="environment"
+      hidden
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        if (file) void upload(file);
+        e.target.value = '';
+      }}
+    />
+  );
+  return (
+    <>
+      {picker(photoInput, 'image/*')}
+      {picker(videoInput, 'video/*')}
+      {uploading ? (
+        <span className="small">Uploading… {Math.round((progress ?? 0) * 100)}%</span>
+      ) : (
+        <>
+          <button
+            className={prominent ? 'primary' : 'small'}
+            onClick={() => photoInput.current?.click()}
+          >
+            📸 {labels[0]}
+          </button>
+          <button className={prominent ? '' : 'small'} onClick={() => videoInput.current?.click()}>
+            🎥 {labels[1]}
+          </button>
+        </>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </>
+  );
 }
 
 export function PlaceCard({
@@ -53,62 +130,7 @@ export function PlaceCard({
   busy: boolean;
   onTake: (item: string, swap?: string) => void;
 }) {
-  const queryClient = useQueryClient();
-  const photoInput = useRef<HTMLInputElement>(null);
-  const videoInput = useRef<HTMLInputElement>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const uploading = progress !== null;
-
-  const upload = async (file: File) => {
-    setProgress(0);
-    setError(null);
-    // Photos are shrunk on the phone; videos go as recorded.
-    const body = file.type.startsWith('video/') ? file : await shrink(file);
-    const failed = await send(place.id, body, setProgress);
-    if (failed === 'too_large') setError('That video is too long. Keep it under a few minutes.');
-    else if (failed === 'network')
-      setError('It did not upload. Check your connection and try again.');
-    else if (failed) setError(errorText[failed] ?? 'It did not upload. Try again.');
-    await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
-    setProgress(null);
-  };
-
-  const picker = (ref: React.RefObject<HTMLInputElement | null>, accept: string) => (
-    <input
-      ref={ref}
-      type="file"
-      accept={accept}
-      capture="environment"
-      hidden
-      onChange={(e) => {
-        const file = e.target.files?.[0];
-        if (file) void upload(file);
-        e.target.value = '';
-      }}
-    />
-  );
-  const camera = (
-    <>
-      {picker(photoInput, 'image/*')}
-      {picker(videoInput, 'video/*')}
-      {uploading ? (
-        <span className="small">Uploading… {Math.round((progress ?? 0) * 100)}%</span>
-      ) : (
-        <>
-          <button
-            className={needed ? 'primary' : 'small'}
-            onClick={() => photoInput.current?.click()}
-          >
-            📸 {needed ? 'Take a photo' : 'Another photo'}
-          </button>
-          <button className={needed ? '' : 'small'} onClick={() => videoInput.current?.click()}>
-            🎥 {needed ? 'Film a video' : 'Another video'}
-          </button>
-        </>
-      )}
-    </>
-  );
+  const camera = <CameraButtons hotspotId={place.id} prominent={needed} />;
 
   const poi = place.kind === 'poi';
   const icon = poi ? '📸' : '🍺';
@@ -137,7 +159,6 @@ export function PlaceCard({
           <p className="muted small">Nothing lies here right now, but it still counts.</p>
         )}
         <div className="row">{camera}</div>
-        {error && <p className="error small">{error}</p>}
       </section>
     );
   }
@@ -164,7 +185,6 @@ export function PlaceCard({
         <span className="small">✓ Done</span>
         {camera}
       </div>
-      {error && <p className="error small">{error}</p>}
     </LootPile>
   );
 }

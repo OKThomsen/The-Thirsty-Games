@@ -130,6 +130,21 @@ the gamemaster adding items) since their last photo there **and** they left and 
 Tapping a place on the map shows its photo task; a point of interest's task only shows to
 players standing there. Every photo is kept.
 
+Away from any place, **📸 Share the moment** takes a photo or video anywhere (it unlocks
+nothing). Every upload is tagged with the district the player was in.
+
+## Districts
+
+In the arena editor, **✂️ Cut districts** draws lines across the zone: click points from the edge,
+across, to the edge on the other side (or to another cut), then **Finish cut**. **🏷️ Name
+districts** puts a name inside a part (Midtbyen, Eventyrhaven…); the part a name sits in takes it,
+so drag a name to move its text away from places. Parts without a name stay grey. Games copy
+the districts with the zone they start with; all maps show them, the player sees which one they
+are in, and photos, videos and filmed fights are tagged with it (by the last known position).
+
+The map itself shows no names at all (CARTO's label-free Voyager tiles): only the arena's own
+bars, points of interest and districts are named.
+
 ## Places during a game
 
 On a game page, **🍺 Bars and points of interest** lets the gamemaster add places on the map (3

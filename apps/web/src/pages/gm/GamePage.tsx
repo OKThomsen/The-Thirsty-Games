@@ -14,6 +14,7 @@ import {
   Bars,
   Caches,
   BaseMap,
+  DistrictLayer,
   Cornucopia,
   FitZone,
   Hazards,
@@ -34,7 +35,7 @@ import { AirstrikeTool, RadioCalls } from './Airstrikes';
 import { AvatarPicker } from '../../components/AvatarPicker';
 import { HpBar } from '../../components/HpBar';
 import { MediaPreview } from '../../components/Media';
-import { errorText, itemIcon, itemName, timeAgo } from '../../format';
+import { errorText, itemIcon, itemName, timeAgo, whereTaken } from '../../format';
 import type { GameState, UserAccount } from '../../types';
 
 function errorOf(error: unknown) {
@@ -446,8 +447,8 @@ export function GamePage() {
                   <MediaPreview id={p.id} type={p.type} />
                   <span className="small">
                     {state.tributes.find((t) => t.id === p.tributeId)?.name} ·{' '}
-                    {state.hotspots.find((h) => h.id === p.hotspotId)?.name} ·{' '}
-                    {timeAgo(p.createdAt)}
+                    {whereTaken(state.hotspots.find((h) => h.id === p.hotspotId)?.name, p.district)}{' '}
+                    · {timeAgo(p.createdAt)}
                   </span>
                 </a>
               ))}
@@ -503,6 +504,7 @@ export function GamePage() {
             pathOptions={{ color: '#c58bff', weight: 2, dashArray: '6 6', fillOpacity: 0.15 }}
           />
         )}
+        <DistrictLayer area={state.startZone} districts={state.districts} />
         <Zone zone={liveZone.current ?? state.zone} />
         <NextZone shrink={state.zoneShrink} />
         {newZone && (

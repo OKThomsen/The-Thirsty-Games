@@ -17,7 +17,7 @@ import {
   type Side,
 } from '@thirsty/core';
 import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
 import type { Database } from '../db/client.js';
 import {
@@ -60,7 +60,14 @@ import {
 } from '../games/places.js';
 import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trades.js';
 import { bumpStats, trackMovement } from '../games/stats.js';
-import { currentTributeOf, hazardsOf, latestFallen, newsFor, positionOf } from '../games/state.js';
+import {
+  currentTributeOf,
+  districtOf,
+  hazardsOf,
+  latestFallen,
+  newsFor,
+  positionOf,
+} from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { trackedBy, watchersOf } from '../games/tracker.js';
 import {
@@ -178,6 +185,8 @@ export const playerRoutes: FastifyPluginAsync<{
         testMode: game.testMode,
         zone: game.zone,
         zoneShrink: game.zoneShrink,
+        districts: game.districts,
+        startZone: game.startZone ?? game.zone,
         cornucopia: game.cornucopia,
         // A point of interest's task shows only to those standing there, and what lies at a
         // place only to those near it (by their last position).
@@ -699,9 +708,62 @@ export const playerRoutes: FastifyPluginAsync<{
   );
 
   /**
-   * A photo at the bar or point of interest the tribute is at (the raw image as the body). Unlocks
-   * the items lying there. Every photo is kept.
+   * A photo or video (the raw file as the body), tagged with the district the tribute is in. At
+   * the bar or point of interest the tribute is at (with its id), it unlocks the items lying
+   * there; without one it can be taken anywhere. Every photo is kept.
    */
+  async function sharePhoto(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    hotspotId: number | null,
+  ) {
+    const row = await current(request.user!.id, reply);
+    if (!row) return;
+    const { tribute, game } = row;
+    let place: typeof gameHotspots.$inferSelect | null = null;
+    if (hotspotId !== null) {
+      const [found] = await db
+        .select()
+        .from(gameHotspots)
+        .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, game.id)));
+      if (!found) return reply.code(404).send({ error: 'not_found' });
+      const where = barCheck(tribute, found);
+      if (where) return reply.code(409).send({ error: where });
+      place = found;
+    }
+    const type = contentType(request);
+    const ext = MEDIA_EXTENSIONS[type];
+    if (!ext) return reply.code(415).send({ error: 'unsupported_photo' });
+    const video = type.startsWith('video/');
+    const file = mediaName(
+      `game-${game.id}-${place ? `place-${place.id}` : 'free'}-tribute-${tribute.id}`,
+      ext,
+    );
+    const size = await saveUpload(
+      request.raw,
+      photosDir,
+      file,
+      video ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES,
+    );
+    if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
+    if (size === 'empty') return reply.code(400).send({ error: 'empty' });
+    const district = districtOf(game, tribute);
+    const [photo] = await db
+      .insert(gamePhotos)
+      .values({
+        gameId: game.id,
+        hotspotId: place?.id ?? null,
+        tributeId: tribute.id,
+        district,
+        file,
+        type,
+        size,
+      })
+      .returning({ id: gamePhotos.id });
+    hub.gameChanged(game.id);
+    return { id: photo!.id, district };
+  }
+
   app.put<{ Params: { hotspotId: number } }>(
     '/me/photos/:hotspotId',
     {
@@ -713,40 +775,10 @@ export const playerRoutes: FastifyPluginAsync<{
         },
       },
     },
-    async (request, reply) => {
-      const row = await current(request.user!.id, reply);
-      if (!row) return;
-      const { tribute, game } = row;
-      const [place] = await db
-        .select()
-        .from(gameHotspots)
-        .where(
-          and(eq(gameHotspots.id, request.params.hotspotId), eq(gameHotspots.gameId, game.id)),
-        );
-      if (!place) return reply.code(404).send({ error: 'not_found' });
-      const where = barCheck(tribute, place);
-      if (where) return reply.code(409).send({ error: where });
-      const type = contentType(request);
-      const ext = MEDIA_EXTENSIONS[type];
-      if (!ext) return reply.code(415).send({ error: 'unsupported_photo' });
-      const video = type.startsWith('video/');
-      const file = mediaName(`game-${game.id}-place-${place.id}-tribute-${tribute.id}`, ext);
-      const size = await saveUpload(
-        request.raw,
-        photosDir,
-        file,
-        video ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES,
-      );
-      if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
-      if (size === 'empty') return reply.code(400).send({ error: 'empty' });
-      const [photo] = await db
-        .insert(gamePhotos)
-        .values({ gameId: game.id, hotspotId: place.id, tributeId: tribute.id, file, type, size })
-        .returning({ id: gamePhotos.id });
-      hub.gameChanged(game.id);
-      return { id: photo!.id };
-    },
+    (request, reply) => sharePhoto(request, reply, request.params.hotspotId),
   );
+
+  app.put('/me/photos', (request, reply) => sharePhoto(request, reply, null));
 
   /** Starts filming the player's open battle: chunks follow while recording. */
   app.post<{ Body: { type: string } }>(
@@ -771,7 +803,13 @@ export const playerRoutes: FastifyPluginAsync<{
       if (!RECORDING_TYPES[sourceType]) return reply.code(415).send({ error: 'unsupported_video' });
       const [video] = await db
         .insert(battleVideos)
-        .values({ gameId: row.game.id, battleId: battle.id, tributeId: row.tribute.id, sourceType })
+        .values({
+          gameId: row.game.id,
+          battleId: battle.id,
+          tributeId: row.tribute.id,
+          district: districtOf(row.game, row.tribute),
+          sourceType,
+        })
         .returning({ id: battleVideos.id });
       return reply.code(201).send({ id: video!.id });
     },

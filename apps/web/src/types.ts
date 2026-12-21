@@ -1,5 +1,6 @@
 import type {
   Circle,
+  Districts,
   Hazard,
   Hotspot,
   LatLng,
@@ -115,6 +116,9 @@ export interface GameState {
   zoneShrink: ZoneShrink | null;
   /** Item chances for random loot at bars and points of interest; null: the default table. */
   loot: LootChances | null;
+  /** The arena's districts, cut from startZone (the zone the game began with). */
+  districts: Districts | null;
+  startZone: Circle;
   /** Radio calls waiting for the gamemaster, and airstrikes on their way. */
   airstrikes: Airstrike[];
   cornucopia: LatLng;
@@ -150,7 +154,15 @@ export interface GameState {
   /** Newest first: open battles and the last ones that ended. */
   battles: GmBattle[];
   /** Photos from points of interest, newest first. */
-  photos: { id: number; hotspotId: number; tributeId: number; type: string; createdAt: string }[];
+  /** hotspotId null: taken away from any place. district: where it was taken, if known. */
+  photos: {
+    id: number;
+    hotspotId: number | null;
+    tributeId: number;
+    district: string | null;
+    type: string;
+    createdAt: string;
+  }[];
   /** Fights filmed on phones, newest first. */
   battleVideos: {
     id: number;
@@ -183,6 +195,7 @@ export interface Arena {
   cornucopia: LatLng;
   hotspots: Hotspot[];
   loot: LootChances | null;
+  districts?: Districts | null;
   updatedAt: string;
 }
 
@@ -213,6 +226,8 @@ export interface MyGame {
     testMode: boolean;
     zone: Circle;
     zoneShrink: ZoneShrink | null;
+    districts: Districts | null;
+    startZone: Circle;
     cornucopia: LatLng;
     /** `stock` only for places near the player (within STOCK_VISIBLE_M of their edge). */
     hotspots: (Omit<GameHotspot, 'stock'> & { stock?: string[] })[];
@@ -235,7 +250,7 @@ export interface MyGame {
   /** The player's open battle, or one that ended in the last few minutes. */
   battle?: MyBattle | null;
   /** Photos the player took at bars and points of interest, newest first. */
-  photos?: { id: number; hotspotId: number; type: string }[];
+  photos?: { id: number; hotspotId: number | null; type: string }[];
   /** Places where a photo is asked for before the loot opens. */
   photoNeeded?: number[];
   /** Who the player's spycams see now: tributes standing at those places. */
@@ -393,6 +408,14 @@ export interface PublicRecap extends Recap {
     hotspots: Omit<GameHotspot, 'stock' | 'task'>[];
   };
   highlights: Highlight[];
-  photos: { id: number; tributeId: number; type: string; place: string; createdAt: string }[];
+  photos: {
+    id: number;
+    tributeId: number;
+    type: string;
+    /** Null: taken away from any place. */
+    place: string | null;
+    district: string | null;
+    createdAt: string;
+  }[];
   video: { type: string; size: number } | null;
 }

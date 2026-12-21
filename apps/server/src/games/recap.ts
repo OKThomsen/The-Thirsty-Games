@@ -180,12 +180,15 @@ export async function buildRecap(db: Database, game: Game) {
   }
   for (const t of trades)
     add(t.endedAt, 'trade', '🤝', `${name(t.fromId)} and ${name(t.toId)} made a trade.`);
+  /** " at Bar X", " in Midtbyen" or nothing. */
+  const whereTaken = (p: (typeof photos)[number]) =>
+    p.hotspotId !== null ? ` at ${placeName(p.hotspotId)}` : p.district ? ` in ${p.district}` : '';
   for (const p of photos) {
     add(
       p.createdAt,
       'photo',
       p.type.startsWith('video/') ? '🎥' : '📸',
-      `${name(p.tributeId)} ${p.type.startsWith('video/') ? 'filmed a video' : 'took a photo'} at ${placeName(p.hotspotId)}.`,
+      `${name(p.tributeId)} ${p.type.startsWith('video/') ? 'filmed a video' : 'took a photo'}${whereTaken(p)}.`,
     );
   }
   const winners = recap.winners.map((id) => name(id));
@@ -229,7 +232,8 @@ export async function buildRecap(db: Database, game: Game) {
       id: p.id,
       tributeId: p.tributeId,
       type: p.type,
-      place: placeName(p.hotspotId),
+      place: p.hotspotId !== null ? placeName(p.hotspotId) : null,
+      district: p.district,
       createdAt: p.createdAt.toISOString(),
     })),
     video: game.recap ? { type: game.recap.type, size: game.recap.size } : null,

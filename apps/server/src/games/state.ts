@@ -1,4 +1,4 @@
-import { startingWeapon, type Hazard } from '@thirsty/core';
+import { districtAt, startingWeapon, type Hazard } from '@thirsty/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import {
@@ -83,6 +83,8 @@ export async function gameState(db: Database, gameId: number) {
     zone: game.zone,
     zoneShrink: game.zoneShrink,
     loot: game.loot,
+    districts: game.districts,
+    startZone: game.startZone ?? game.zone,
     cornucopia: game.cornucopia,
     startedAt: game.startedAt,
     finishedAt: game.finishedAt,
@@ -116,6 +118,7 @@ export async function gameState(db: Database, gameId: number) {
           id: gamePhotos.id,
           hotspotId: gamePhotos.hotspotId,
           tributeId: gamePhotos.tributeId,
+          district: gamePhotos.district,
           type: gamePhotos.type,
           createdAt: gamePhotos.createdAt,
         })
@@ -190,6 +193,17 @@ export function positionOf(t: typeof tributes.$inferSelect): TributePosition | n
     source: t.lastSource,
     seenAt: t.lastSeenAt.toISOString(),
   };
+}
+
+/** The district a tribute is in by their last known position, if the arena has districts. */
+export function districtOf(
+  game: Pick<typeof games.$inferSelect, 'districts' | 'startZone' | 'zone'>,
+  t: typeof tributes.$inferSelect,
+): string | null {
+  const spot = positionOf(t);
+  return spot && game.districts
+    ? districtAt(game.startZone ?? game.zone, game.districts, spot)
+    : null;
 }
 
 /** The game a user plays in now: the newest one of theirs that isn't finished. */

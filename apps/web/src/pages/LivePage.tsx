@@ -7,6 +7,7 @@ import { FallenOverlay } from '../components/FallenOverlay';
 import {
   Bars,
   BaseMap,
+  DistrictLayer,
   Cornucopia,
   FollowZone,
   Hazards,
@@ -20,6 +21,7 @@ import { LiveShowcase, LiveStrip, type LiveMediaItem } from '../components/LiveM
 import { LiveRoster } from '../components/LiveRoster';
 import { News } from '../components/News';
 import { ItemGuide } from '../components/ItemGuide';
+import { whereTaken } from '../format';
 import type { FallenEvent, GameState } from '../types';
 
 /** An announcement this recent still plays when /live is opened. */
@@ -139,7 +141,7 @@ export function LivePage() {
     type: p.type,
     createdAt: p.createdAt,
     who: game.tributes.find((t) => t.id === p.tributeId)?.name ?? '?',
-    place: game.hotspots.find((h) => h.id === p.hotspotId)?.name ?? '?',
+    place: whereTaken(game.hotspots.find((h) => h.id === p.hotspotId)?.name, p.district),
   }));
   return (
     <main className="live">
@@ -152,6 +154,7 @@ export function LivePage() {
             recenter={recenter}
             insetLeft={LEFT_PANEL_PX}
           />
+          <DistrictLayer area={game.startZone} districts={game.districts} />
           <Zone zone={liveZone.current ?? game.zone} />
           <NextZone shrink={game.zoneShrink} />
           <Hazards hazards={game.hazards} />

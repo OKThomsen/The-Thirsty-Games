@@ -133,6 +133,8 @@ export const gameRoutes: FastifyPluginAsync<{
             zone: arena.zone,
             cornucopia: arena.cornucopia,
             loot: arena.loot,
+            districts: arena.districts,
+            startZone: arena.zone,
           })
           .returning({ id: games.id });
         if (arena.hotspots.length > 0) {

@@ -88,3 +88,7 @@ export function formatDuration(ms: number): string {
 /** "4.2 km", "350 m". */
 export const formatDistance = (m: number) =>
   m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+
+/** Where a photo or video was taken: "Bar X · 📍 Midtbyen", "📍 Midtbyen", or out and about. */
+export const whereTaken = (place: string | null | undefined, district: string | null | undefined) =>
+  [place, district && `📍 ${district}`].filter(Boolean).join(' · ') || 'Out and about';

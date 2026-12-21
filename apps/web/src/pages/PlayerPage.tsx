@@ -3,6 +3,7 @@ import {
   CACHE_VISIBLE_M,
   MINE,
   distanceM,
+  districtAt,
   inSlot,
   insideCircle,
   slotOf,
@@ -19,6 +20,7 @@ import {
   Bars,
   Caches,
   BaseMap,
+  DistrictLayer,
   Cornucopia,
   FitZone,
   Hazards,
@@ -30,7 +32,7 @@ import {
   Zone,
 } from '../components/GameMap';
 import { LootPile } from '../components/BarLoot';
-import { PlaceCard } from '../components/PlaceCard';
+import { CameraButtons, PlaceCard } from '../components/PlaceCard';
 import { pump } from '../fightUploads';
 import { StartTrade, TradePanel, type TradeInput } from '../components/Trade';
 import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Battle';
@@ -322,6 +324,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
     running && me.position && fresh
       ? game.hotspots.find((h) => !h.ruined && distanceM(me.position!, h) <= h.radiusM + allowance)
       : undefined;
+  // The district the player is in (photos are tagged with it on the server too).
+  const district = me.position ? districtAt(game.startZone, game.districts, me.position) : null;
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
 
   return (
@@ -406,6 +410,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
       </header>
       <BaseMap className="map player-map">
         <FitZone zone={game.zone} />
+        <DistrictLayer area={game.startZone} districts={game.districts} />
         <Zone zone={zone} />
         <NextZone shrink={game.zoneShrink} />
         <Hazards hazards={game.hazards} />
@@ -565,6 +570,31 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             }
           />
         ))}
+
+      {me.alive && !atBar && game.status === 'running' && (
+        <section className="card share-card">
+          <h3>📸 Share the moment</h3>
+          <p className="muted small">
+            {district ? (
+              <>
+                📍 You are in <strong>{district}</strong>: your photos and videos are tagged with
+                it.
+              </>
+            ) : (
+              'Photos and videos can be taken anywhere. The Gamemakers see them all.'
+            )}
+          </p>
+          <div className="row">
+            <CameraButtons
+              hotspotId={null}
+              labels={['Photo', 'Video']}
+              onDone={() =>
+                setNotice(district ? `📸 Shared, tagged 📍 ${district}.` : '📸 Shared.')
+              }
+            />
+          </div>
+        </section>
+      )}
 
       {me.alive && atBar && (
         <PlaceCard

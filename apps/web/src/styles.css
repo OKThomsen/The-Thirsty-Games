@@ -2054,3 +2054,35 @@ ul.plain {
   height: 28px;
   font-size: 0.65rem;
 }
+
+/* District names on the map: no box, just the name in its colour. */
+.district-label {
+  overflow: visible;
+}
+.district-label span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font-family: Cinzel, serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-style: italic;
+  color: var(--district);
+  text-shadow:
+    0 0 3px black,
+    0 0 6px black;
+  pointer-events: none;
+}
+.district-label.editable span {
+  pointer-events: auto;
+  cursor: move;
+  padding: 2px 6px;
+  border: 1px dashed var(--district);
+  border-radius: 6px;
+}
+.district-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex: none;
+}
