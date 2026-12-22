@@ -532,7 +532,7 @@ export function ArenaEditorPage() {
         <p className="muted small">Editing an arena doesn't change games already made from it.</p>
       </aside>
       <div className={`editor-map-wrap ${tool === 'select' ? '' : 'adding'}`}>
-        <BaseMap className="map editor-map">
+        <BaseMap className="map editor-map" tiles="streets">
           <FitZone zone={id === undefined ? undefined : draft.zone} />
           <MapClick onClick={onMapClick} />
           <Zone zone={draft.zone} />

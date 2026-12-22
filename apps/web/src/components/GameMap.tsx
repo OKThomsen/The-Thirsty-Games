@@ -27,20 +27,40 @@ const TILES =
 const ATTRIBUTION =
   'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
 
+/**
+ * OpenStreetMap's own tiles (free, no API key) with shops, bars and street names: for designing
+ * arenas, where finding the bars matters. Darkened with CSS (.street-tiles).
+ */
+const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const STREET_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
 export function BaseMap({
   children,
   center = ODENSE,
   zoom = 15,
   className = 'map',
+  tiles = 'grey',
 }: {
   children?: ReactNode;
   center?: LatLng;
   zoom?: number;
   className?: string;
+  /** grey: the game map, without shops or businesses; streets: everything, for the arena editor. */
+  tiles?: 'grey' | 'streets';
 }) {
   return (
     <MapContainer center={center} zoom={zoom} className={className} zoomControl>
-      <TileLayer url={TILES} attribution={ATTRIBUTION} maxNativeZoom={16} maxZoom={19} />
+      {tiles === 'streets' ? (
+        <TileLayer
+          url={STREET_TILES}
+          attribution={STREET_ATTRIBUTION}
+          className="street-tiles"
+          maxZoom={19}
+        />
+      ) : (
+        <TileLayer url={TILES} attribution={ATTRIBUTION} maxNativeZoom={16} maxZoom={19} />
+      )}
       {children}
     </MapContainer>
   );
