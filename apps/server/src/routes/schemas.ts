@@ -68,7 +68,11 @@ export const districtsSchema = {
         type: 'object',
         required: ['name', 'at'],
         additionalProperties: false,
-        properties: { name: { type: 'string', minLength: 1, maxLength: 60 }, at: latLngSchema },
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 60 },
+          at: latLngSchema,
+          also: { type: 'array', maxItems: MAX_DISTRICT_NAMES, items: latLngSchema },
+        },
       },
     },
   },

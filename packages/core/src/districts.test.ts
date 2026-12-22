@@ -55,3 +55,88 @@ describe('districts', () => {
     expect(shapes[0]!.name).toBeNull();
   });
 });
+
+describe('lines anywhere', () => {
+  const square = (x: number, y: number, s: number) => [
+    at(x, y),
+    at(x + s, y),
+    at(x + s, y + s),
+    at(x, y + s),
+    at(x, y),
+  ];
+
+  it('makes a district of a loop outside the zone', () => {
+    const districts = { cuts: [square(2000, 0, 300)], names: [{ name: 'Far', at: at(2150, 150) }] };
+    expect(districtAt(area, districts, at(2100, 100))).toBe('Far');
+    expect(districtAt(area, districts, at(2500, 100))).toBeNull();
+  });
+
+  it('closes a loop whose end was clicked near its start', () => {
+    const loop = [at(2000, 0), at(2300, 0), at(2300, 300), at(2000, 300), at(2010, 30)];
+    expect(districtShapes(area, { cuts: [loop], names: [] })).toHaveLength(2);
+  });
+
+  it('cuts an island loop out of the part around it', () => {
+    const districts = {
+      cuts: [square(-100, -100, 200)],
+      names: [
+        { name: 'Inner', at: at(0, 0) },
+        { name: 'Outer', at: at(500, 0) },
+      ],
+    };
+    const shapes = districtShapes(area, districts);
+    expect(shapes).toHaveLength(2);
+    expect(shapes.find((s) => s.name === 'Outer')!.holes).toHaveLength(1);
+    expect(districtAt(area, districts, at(50, 50))).toBe('Inner');
+    expect(districtAt(area, districts, at(300, 300))).toBe('Outer');
+  });
+
+  it('makes a part where two lines cross outside the zone', () => {
+    const shapes = districtShapes(area, {
+      cuts: [
+        [at(-1500, 0), at(1500, 0), at(1500, 1500)],
+        [at(0, -1500), at(0, 1500), at(1600, 1500)],
+      ],
+      names: [],
+    });
+    // Four quarters of the circle, plus the area outside it closed by the two lines.
+    expect(shapes).toHaveLength(5);
+  });
+});
+
+describe('merging', () => {
+  const halves: Districts = {
+    cuts: [[at(0, 1100), at(0, -1100)]],
+    names: [{ name: 'West', at: at(-500, 0) }],
+  };
+
+  it('leaves the other half unnamed until it is merged', () => {
+    expect(districtAt(area, halves, at(500, 0))).toBeNull();
+    expect(districtShapes(area, halves)).toHaveLength(2);
+  });
+
+  it('joins a merged part into one district without a line between', () => {
+    const merged = {
+      ...halves,
+      names: [{ name: 'West', at: at(-500, 0), also: [at(500, 0)] }],
+    };
+    expect(districtAt(area, merged, at(600, 300))).toBe('West');
+    const shapes = districtShapes(area, merged);
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]!.name).toBe('West');
+  });
+
+  it('keeps the line to parts of other districts', () => {
+    const shapes = districtShapes(area, {
+      cuts: [
+        [at(0, 1100), at(0, -1100)],
+        [at(-1100, 0), at(1100, 0)],
+      ],
+      names: [
+        { name: 'North', at: at(-500, 500), also: [at(500, 500)] },
+        { name: 'South', at: at(-500, -500) },
+      ],
+    });
+    expect(shapes.map((s) => s.name).sort()).toEqual(['North', 'South', null]);
+  });
+});
