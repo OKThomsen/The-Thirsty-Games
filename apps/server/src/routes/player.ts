@@ -14,6 +14,7 @@ import {
   takeItem,
   validDice,
   withoutItem,
+  type LatLng,
   type Side,
 } from '@thirsty/core';
 import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
@@ -155,6 +156,13 @@ export const playerRoutes: FastifyPluginAsync<{
       .from(gameHotspots)
       .where(eq(gameHotspots.gameId, game.id))
       .orderBy(asc(gameHotspots.name));
+    // The photos this tribute has taken, newest first, and where one must be taken (again).
+    const myPhotos = await db
+      .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId, type: gamePhotos.type })
+      .from(gamePhotos)
+      .where(eq(gamePhotos.tributeId, tribute.id))
+      .orderBy(desc(gamePhotos.id));
+    const needed = await photosNeeded(db, tribute);
     const others = await db
       .select({
         id: tributes.id,
@@ -188,8 +196,10 @@ export const playerRoutes: FastifyPluginAsync<{
         districts: game.districts,
         startZone: game.startZone ?? game.zone,
         cornucopia: game.cornucopia,
-        // A point of interest's task shows only to those standing there, and what lies at a
-        // place only to those near it (by their last position).
+        // What lies at a place shows only to those standing there once their photo unlocked it.
+        // Near a bar (by their last position) they learn only whether anything lies there; a
+        // point of interest says nothing of items, only its task, and that only to those
+        // standing there until they have done it (done).
         // Mines and spycams stay hidden, except the ones this tribute planted or (mines) scanned:
         // those show on their map until they go off, like hearing the blast from afar.
         hotspots: hotspots.map(({ gameId: _, stock, mines, spycams, ...h }) => {
@@ -201,10 +211,15 @@ export const playerRoutes: FastifyPluginAsync<{
           const here = spot !== null && atBar(spot, h);
           const last = positionOf(tribute);
           const near = last !== null && distanceM(last, h) <= h.radiusM + STOCK_VISIBLE_M;
+          const done =
+            !h.ruined && myPhotos.some((p) => p.hotspotId === h.id) && !needed.includes(h.id);
+          const unlocked = here && done;
           return {
             ...h,
-            task: h.kind === 'poi' && !here ? null : h.task,
-            ...(near ? { stock } : {}),
+            task: h.kind === 'poi' && here && !done ? h.task : null,
+            done,
+            ...(unlocked ? { stock } : {}),
+            ...(h.kind === 'bar' && near && !unlocked ? { hasItems: stock.length > 0 } : {}),
             ...(known.length > 0 ? { mines: known.map((m) => ({ at: m.at })) } : {}),
             ...(mine.length > 0 ? { spycams: mine.map((c) => ({ at: c.at })) } : {}),
           };
@@ -222,13 +237,9 @@ export const playerRoutes: FastifyPluginAsync<{
       battle: await myBattle(db, game.id, tribute),
       trade: await myTrade(db, game.id, tribute.id),
       // The photos this tribute has taken, newest first.
-      photos: await db
-        .select({ id: gamePhotos.id, hotspotId: gamePhotos.hotspotId, type: gamePhotos.type })
-        .from(gamePhotos)
-        .where(eq(gamePhotos.tributeId, tribute.id))
-        .orderBy(desc(gamePhotos.id)),
+      photos: myPhotos,
       // Where a photo is asked for before the loot opens.
-      photoNeeded: await photosNeeded(db, tribute),
+      photoNeeded: needed,
       // Who they follow with a tracker, and where that tribute was last seen.
       tracked: await trackedBy(db, tribute),
       // Who their spycams see right now.
@@ -285,6 +296,26 @@ export const playerRoutes: FastifyPluginAsync<{
       const { lat, lng } = request.body;
       const accuracyM = request.body.accuracyM ?? null;
       const before = positionOf(tribute);
+      // Which places they are near or at, before and after: their own view of those changes.
+      const places = await db
+        .select({
+          id: gameHotspots.id,
+          lat: gameHotspots.lat,
+          lng: gameHotspots.lng,
+          radiusM: gameHotspots.radiusM,
+        })
+        .from(gameHotspots)
+        .where(eq(gameHotspots.gameId, game.id));
+      const whereabouts = (last: LatLng | null, spot: Parameters<typeof atBar>[0] | null) =>
+        places
+          .map(
+            (h) =>
+              `${h.id}:${last !== null && distanceM(last, h) <= h.radiusM + STOCK_VISIBLE_M}:${
+                spot !== null && atBar(spot, h)
+              }`,
+          )
+          .join(',');
+      const placesBefore = whereabouts(before, freshPosition(tribute));
       await db
         .update(tributes)
         .set({
@@ -313,6 +344,9 @@ export const playerRoutes: FastifyPluginAsync<{
         },
         await watchersOf(db, tribute.id),
       );
+      // Came near or arrived at a place, or left one: what they may see of it changed.
+      const spot = { lat, lng, accuracyM };
+      if (whereabouts(spot, spot) !== placesBefore) hub.refresh(game.id, [tribute.userId]);
       // Spycams that saw them before or see them now: their owners' view changes.
       hub.refresh(
         game.id,

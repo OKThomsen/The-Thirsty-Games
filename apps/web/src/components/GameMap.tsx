@@ -143,10 +143,11 @@ const times = (icon: string, n: number) => (n === 0 ? '' : ` ${icon}${n > 1 ? n 
  * "📦 +3 💣 📹" above a place: how many items lie there, and (gamemaster) the mines and spycams
  * planted there.
  */
-const stockBadge = (count: number | null, mines: number, cams: number) =>
+const stockBadge = (count: number | boolean | null, mines: number, cams: number) =>
   L.divIcon({
-    className: `stock-badge${count === 0 ? ' empty' : ''}`,
-    html: `<span>${count === null ? '' : `📦 +${count}`}${times('💣', mines)}${times('📹', cams)}</span>`,
+    className: `stock-badge${count === 0 || count === false ? ' empty' : ''}`,
+    // A player near a bar learns only whether anything lies there (true/false), not how much.
+    html: `<span>${count === null ? '' : typeof count === 'boolean' ? '📦' : `📦 +${count}`}${times('💣', mines)}${times('📹', cams)}</span>`,
     iconSize: [110, 20],
     iconAnchor: [55, 38],
   });
@@ -389,6 +390,10 @@ export function Bars({
     lng: number;
     radiusM: number;
     stock?: string[];
+    /** Players near a bar: whether anything lies there. */
+    hasItems?: boolean;
+    /** Players: their photo here counts (a point of interest's task is done). */
+    done?: boolean;
     task?: string | null;
     ruined?: boolean;
     mines?: unknown[];
@@ -408,13 +413,16 @@ export function Bars({
               fillOpacity: selected === h.id ? 0.25 : 0.12,
             }}
           />
-          {/* The gamemaster and /live see every place's count; players only those near them. */}
+          {/* The gamemaster and /live see every place's count; players near a bar only whether
+              anything lies there, and the count where their photo unlocked it. */}
           {!h.ruined &&
-            (h.stock !== undefined || (h.mines?.length ?? 0) + (h.spycams?.length ?? 0) > 0) && (
+            (h.stock !== undefined ||
+              h.hasItems !== undefined ||
+              (h.mines?.length ?? 0) + (h.spycams?.length ?? 0) > 0) && (
               <Marker
                 position={h}
                 icon={stockBadge(
-                  h.stock?.length ?? null,
+                  h.stock?.length ?? h.hasItems ?? null,
                   h.mines?.length ?? 0,
                   h.spycams?.length ?? 0,
                 )}
@@ -428,8 +436,9 @@ export function Bars({
           >
             <Tooltip direction="top" offset={[0, -12]}>
               {h.name}
-              {h.stock !== undefined &&
-                ` · ${h.stock.length} item${h.stock.length === 1 ? '' : 's'}`}
+              {h.stock !== undefined
+                ? ` · ${h.stock.length} item${h.stock.length === 1 ? '' : 's'}`
+                : h.hasItems !== undefined && (h.hasItems ? ' · items here' : ' · nothing here')}
             </Tooltip>
             {/* Tap for details: phones can't hover. */}
             {!onSelect && (
@@ -442,17 +451,32 @@ export function Bars({
                     <div className="muted small">Blown up by the Gamemakers. Nothing is left.</div>
                   ) : (
                     <>
-                      <div className="poi-task">
-                        {h.kind === 'poi'
-                          ? (h.task ?? 'Go there to see the task.')
-                          : BAR_PHOTO_TASK}
-                      </div>
-                      {h.stock !== undefined && (
-                        <div className="muted small">
-                          {h.stock.length === 0
-                            ? 'Nothing lies here right now.'
-                            : `${h.stock.length} item${h.stock.length === 1 ? '' : 's'} here, unlocked by the photo.`}
+                      {h.kind === 'poi' ? (
+                        // Points of interest say nothing of items: only the task, or that it's done.
+                        <div className="poi-task">
+                          {h.done
+                            ? 'The task here has already been completed.'
+                            : (h.task ?? 'Go there to see the task.')}
                         </div>
+                      ) : (
+                        <>
+                          <div className="poi-task">{BAR_PHOTO_TASK}</div>
+                          {h.stock !== undefined ? (
+                            <div className="muted small">
+                              {h.stock.length === 0
+                                ? 'Nothing lies here right now.'
+                                : `${h.stock.length} item${h.stock.length === 1 ? '' : 's'} here.`}
+                            </div>
+                          ) : (
+                            h.hasItems !== undefined && (
+                              <div className="muted small">
+                                {h.hasItems
+                                  ? 'Something lies here. A photo unlocks it.'
+                                  : 'Nothing lies here right now.'}
+                              </div>
+                            )
+                          )}
+                        </>
                       )}
                     </>
                   )}

@@ -5,7 +5,6 @@ import { errorText } from '../format';
 import { shrink } from '../image';
 import type { GameHotspot } from '../types';
 import { LootPile } from './BarLoot';
-import { ItemTile } from './Inventory';
 import { MediaPreview } from './Media';
 
 /**
@@ -121,7 +120,8 @@ export function PlaceCard({
   busy,
   onTake,
 }: {
-  place: GameHotspot;
+  /** `hasItems`: whether anything lies here, all a player knows before the photo. */
+  place: GameHotspot & { hasItems?: boolean };
   /** The player's latest photo or video here. */
   last: { id: number; type: string } | null;
   /** Whether a (new) photo must be taken before the items open. */
@@ -143,20 +143,15 @@ export function PlaceCard({
           {icon} You are at {place.name}
         </h3>
         <p className="poi-task">{poi ? place.task : BAR_PHOTO_TASK}</p>
-        {last !== null && (
-          <p className="muted small">New loot has arrived since your last photo here.</p>
-        )}
-        {place.stock.length > 0 ? (
-          <>
-            <p className="muted small">A photo or a video unlocks what lies here:</p>
-            <div className="tiles">
-              {place.stock.map((key, i) => (
-                <ItemTile key={`${key}-${i}`} itemKey={key} />
-              ))}
-            </div>
-          </>
-        ) : (
-          <p className="muted small">Nothing lies here right now, but it still counts.</p>
+        {/* A point of interest only gives its task; a bar says whether anything lies here, not what. */}
+        {!poi && (
+          <p className="muted small">
+            {place.hasItems
+              ? last !== null
+                ? 'New loot has arrived since your last photo here. A photo or a video unlocks it.'
+                : 'Something lies here. A photo or a video unlocks it.'
+              : 'Nothing lies here right now, but the photo still counts.'}
+          </p>
         )}
         <div className="row">{camera}</div>
       </section>
@@ -173,6 +168,7 @@ export function PlaceCard({
       busy={busy}
       onTake={onTake}
     >
+      {poi && <p className="poi-task">The task here has already been completed.</p>}
       <div className="row">
         {last !== null && (
           <MediaPreview

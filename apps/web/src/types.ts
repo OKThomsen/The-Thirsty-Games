@@ -229,8 +229,17 @@ export interface MyGame {
     districts: Districts | null;
     startZone: Circle;
     cornucopia: LatLng;
-    /** `stock` only for places near the player (within STOCK_VISIBLE_M of their edge). */
-    hotspots: (Omit<GameHotspot, 'stock'> & { stock?: string[] })[];
+    /**
+     * `stock` only where the player stands with the place unlocked by their photo; near a bar
+     * (within STOCK_VISIBLE_M of its edge) only `hasItems`. `done`: their photo here counts
+     * (a point of interest's task is done). `task` only while standing at a point of interest
+     * whose task isn't done.
+     */
+    hotspots: (Omit<GameHotspot, 'stock'> & {
+      stock?: string[];
+      hasItems?: boolean;
+      done?: boolean;
+    })[];
     hazards: Hazard[];
     /** Tributes in the game, and how many haven't been announced as fallen. */
     total: number;
