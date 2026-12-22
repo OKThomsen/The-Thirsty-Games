@@ -1,7 +1,5 @@
 import {
-  distanceM,
   itemByKey,
-  STOCK_VISIBLE_M,
   slotOf,
   TRACKER,
   RADIO,
@@ -14,7 +12,6 @@ import {
   takeItem,
   validDice,
   withoutItem,
-  type LatLng,
   type Side,
 } from '@thirsty/core';
 import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
@@ -209,8 +206,6 @@ export const playerRoutes: FastifyPluginAsync<{
           const mine = spycams.filter((c) => c.tributeId === tribute.id);
           const spot = freshPosition(tribute);
           const here = spot !== null && atBar(spot, h);
-          const last = positionOf(tribute);
-          const near = last !== null && distanceM(last, h) <= h.radiusM + STOCK_VISIBLE_M;
           const done =
             !h.ruined && myPhotos.some((p) => p.hotspotId === h.id) && !needed.includes(h.id);
           const unlocked = here && done;
@@ -219,7 +214,7 @@ export const playerRoutes: FastifyPluginAsync<{
             task: h.kind === 'poi' && here && !done ? h.task : null,
             done,
             ...(unlocked ? { stock } : {}),
-            ...(h.kind === 'bar' && near && !unlocked ? { hasItems: stock.length > 0 } : {}),
+            ...(h.kind === 'bar' && here && !unlocked ? { hasItems: stock.length > 0 } : {}),
             ...(known.length > 0 ? { mines: known.map((m) => ({ at: m.at })) } : {}),
             ...(mine.length > 0 ? { spycams: mine.map((c) => ({ at: c.at })) } : {}),
           };
@@ -296,7 +291,7 @@ export const playerRoutes: FastifyPluginAsync<{
       const { lat, lng } = request.body;
       const accuracyM = request.body.accuracyM ?? null;
       const before = positionOf(tribute);
-      // Which places they are near or at, before and after: their own view of those changes.
+      // Which places they stand at, before and after: their own view of those changes.
       const places = await db
         .select({
           id: gameHotspots.id,
@@ -306,16 +301,12 @@ export const playerRoutes: FastifyPluginAsync<{
         })
         .from(gameHotspots)
         .where(eq(gameHotspots.gameId, game.id));
-      const whereabouts = (last: LatLng | null, spot: Parameters<typeof atBar>[0] | null) =>
+      const whereabouts = (spot: Parameters<typeof atBar>[0] | null) =>
         places
-          .map(
-            (h) =>
-              `${h.id}:${last !== null && distanceM(last, h) <= h.radiusM + STOCK_VISIBLE_M}:${
-                spot !== null && atBar(spot, h)
-              }`,
-          )
+          .filter((h) => spot !== null && atBar(spot, h))
+          .map((h) => h.id)
           .join(',');
-      const placesBefore = whereabouts(before, freshPosition(tribute));
+      const placesBefore = whereabouts(freshPosition(tribute));
       await db
         .update(tributes)
         .set({
@@ -344,9 +335,9 @@ export const playerRoutes: FastifyPluginAsync<{
         },
         await watchersOf(db, tribute.id),
       );
-      // Came near or arrived at a place, or left one: what they may see of it changed.
-      const spot = { lat, lng, accuracyM };
-      if (whereabouts(spot, spot) !== placesBefore) hub.refresh(game.id, [tribute.userId]);
+      // Arrived at a place or left one: what they may see of it changed.
+      if (whereabouts({ lat, lng, accuracyM }) !== placesBefore)
+        hub.refresh(game.id, [tribute.userId]);
       // Spycams that saw them before or see them now: their owners' view changes.
       hub.refresh(
         game.id,

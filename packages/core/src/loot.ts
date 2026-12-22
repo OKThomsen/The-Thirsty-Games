@@ -106,12 +106,6 @@ export function startingStock(
   return presetLoot(stock).map((key) => (key === RANDOM_ITEM ? rollLoot(random, weights) : key));
 }
 
-/**
- * How far (metres, beyond a place's own radius) a player can be and still see what lies there:
- * close enough to decide whether to go in for a drink.
- */
-export const STOCK_VISIBLE_M = 100;
-
 /** Where an item is carried: weapons in the hands, everything else in the backpack. */
 export type Slot = 'hands' | 'backpack';
 

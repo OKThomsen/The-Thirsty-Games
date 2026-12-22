@@ -230,8 +230,8 @@ export interface MyGame {
     startZone: Circle;
     cornucopia: LatLng;
     /**
-     * `stock` only where the player stands with the place unlocked by their photo; near a bar
-     * (within STOCK_VISIBLE_M of its edge) only `hasItems`. `done`: their photo here counts
+     * `stock` only where the player stands with the place unlocked by their photo; standing at a
+     * bar before that, only `hasItems`; elsewhere neither. `done`: their photo here counts
      * (a point of interest's task is done). `task` only while standing at a point of interest
      * whose task isn't done.
      */

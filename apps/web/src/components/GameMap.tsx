@@ -390,7 +390,7 @@ export function Bars({
     lng: number;
     radiusM: number;
     stock?: string[];
-    /** Players near a bar: whether anything lies there. */
+    /** Players standing at a bar before their photo: whether anything lies there. */
     hasItems?: boolean;
     /** Players: their photo here counts (a point of interest's task is done). */
     done?: boolean;
@@ -413,8 +413,8 @@ export function Bars({
               fillOpacity: selected === h.id ? 0.25 : 0.12,
             }}
           />
-          {/* The gamemaster and /live see every place's count; players near a bar only whether
-              anything lies there, and the count where their photo unlocked it. */}
+          {/* The gamemaster and /live see every place's count; players only at the bar they
+              stand at: whether anything lies there, and the count once their photo unlocked it. */}
           {!h.ruined &&
             (h.stock !== undefined ||
               h.hasItems !== undefined ||
