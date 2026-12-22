@@ -315,3 +315,30 @@ export function LootTool({ state, act }: { state: GameState; act: GameAction }) 
     </details>
   );
 }
+
+/**
+ * The game's districts come from its arena when the game is made; districts drawn in the arena
+ * afterwards are brought in here.
+ */
+export function DistrictsTool({ state, act }: { state: GameState; act: GameAction }) {
+  const [done, setDone] = useState(false);
+  const names = state.districts?.names.length ?? 0;
+  return (
+    <details className="tool">
+      <summary>🗺️ Districts</summary>
+      <p className="muted small">
+        {names === 0 ? 'This game has no districts.' : `This game has ${names} named districts.`} A
+        game copies its arena's districts when it is made; changes in the arena editor after that
+        only reach the game from here. Photos already taken keep their district.
+      </p>
+      <button
+        onClick={() =>
+          act({ path: '/districts/from-arena', method: 'POST' }, { onSuccess: () => setDone(true) })
+        }
+      >
+        Copy districts from the arena
+      </button>
+      {done && <p className="small">Copied – players and /live see them now.</p>}
+    </details>
+  );
+}

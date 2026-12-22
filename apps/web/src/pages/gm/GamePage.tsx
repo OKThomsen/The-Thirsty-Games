@@ -26,7 +26,14 @@ import {
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
 import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
-import { AirdropTool, HazardTool, LootTool, SponsorTool, type HazardDraft } from './GameTools';
+import {
+  AirdropTool,
+  DistrictsTool,
+  HazardTool,
+  LootTool,
+  SponsorTool,
+  type HazardDraft,
+} from './GameTools';
 import { BattleVideos, NewBattleVideos } from './BattleVideos';
 import { RecapTool } from './RecapTool';
 import { PlacesTool, type Adding } from './PlacesTool';
@@ -213,6 +220,7 @@ export function GamePage() {
           setAdding={setAdding}
         />
         <LootTool state={state} act={action.mutate} />
+        <DistrictsTool state={state} act={action.mutate} />
 
         {state.status === 'running' && (
           <details className="tool">

@@ -1142,6 +1142,37 @@ export const gameRoutes: FastifyPluginAsync<{
     },
   );
 
+  /**
+   * Copies the arena's districts as they are now into the game (a game copies them only when it is
+   * made, so districts drawn later need this). Any time, also mid-game; earlier photos keep the
+   * district they were tagged with.
+   */
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/districts/from-arena',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [game] = await db
+        .select({ arenaId: games.arenaId })
+        .from(games)
+        .where(eq(games.id, request.params.id));
+      if (!game) return reply.code(404).send({ error: 'not_found' });
+      const [arena] =
+        game.arenaId === null
+          ? []
+          : await db
+              .select({ districts: arenas.districts })
+              .from(arenas)
+              .where(eq(arenas.id, game.arenaId));
+      if (!arena) return reply.code(409).send({ error: 'no_arena' });
+      await db
+        .update(games)
+        .set({ districts: arena.districts })
+        .where(eq(games.id, request.params.id));
+      hub.gameChanged(request.params.id);
+      return { districts: arena.districts };
+    },
+  );
+
   /** A sponsor's gift to one tribute, with an optional note. Only that tribute hears of it. */
   app.post<{ Params: { id: number }; Body: { tributeId: number; item: string; message?: string } }>(
     '/games/:id/sponsor',
