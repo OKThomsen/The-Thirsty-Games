@@ -72,6 +72,7 @@ export const districtsSchema = {
           name: { type: 'string', minLength: 1, maxLength: 60 },
           at: latLngSchema,
           also: { type: 'array', maxItems: MAX_DISTRICT_NAMES, items: latLngSchema },
+          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
         },
       },
     },

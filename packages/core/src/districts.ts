@@ -14,6 +14,8 @@ export interface DistrictName {
   at: LatLng;
   /** Spots in other parts merged into this district: a part holding one belongs to it too. */
   also?: LatLng[];
+  /** Its colour on the maps (#rrggbb); none: one from the default palette. */
+  color?: string;
 }
 
 export interface Districts {

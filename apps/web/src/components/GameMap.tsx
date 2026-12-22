@@ -248,8 +248,11 @@ export const DISTRICT_COLORS = [
   '#d4d45a',
   '#d65f7a',
 ];
-export const districtColor = (index: number) =>
-  index < 0 ? '#888' : DISTRICT_COLORS[index % DISTRICT_COLORS.length]!;
+/** A district's colour: the one the gamemaster picked, else from the palette by its place. */
+export const districtColor = (index: number, districts?: Districts | null) =>
+  index < 0
+    ? '#888'
+    : (districts?.names[index]?.color ?? DISTRICT_COLORS[index % DISTRICT_COLORS.length]!);
 
 const districtLabel = (name: string, color: string, editable: boolean) =>
   L.divIcon({
@@ -287,7 +290,7 @@ export function DistrictLayer({
           positions={[shape.outline, ...shape.holes]}
           interactive={false}
           pathOptions={{
-            color: districtColor(shape.index),
+            color: districtColor(shape.index, districts),
             weight: highlight !== undefined && shape.index === highlight ? 4 : 2,
             opacity: 0.7,
             fillOpacity:
@@ -304,7 +307,7 @@ export function DistrictLayer({
         <Marker
           key={i}
           position={n.at}
-          icon={districtLabel(n.name, districtColor(i), onMoveName !== undefined)}
+          icon={districtLabel(n.name, districtColor(i, districts), onMoveName !== undefined)}
           draggable={onMoveName !== undefined}
           interactive={onMoveName !== undefined}
           zIndexOffset={-500}

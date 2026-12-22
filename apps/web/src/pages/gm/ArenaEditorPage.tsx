@@ -352,7 +352,19 @@ export function ArenaEditorPage() {
           <ul className="bar-list">
             {districts.names.map((n, i) => (
               <li key={i} className={nameOf === i ? 'selected' : ''}>
-                <span className="district-swatch" style={{ background: districtColor(i) }} />
+                <input
+                  type="color"
+                  className="district-swatch"
+                  title="District colour"
+                  value={districtColor(i, districts)}
+                  onChange={(e) =>
+                    updateDistricts({
+                      names: districts.names.map((x, j) =>
+                        j === i ? { ...x, color: e.target.value } : x,
+                      ),
+                    })
+                  }
+                />
                 <input
                   value={n.name}
                   maxLength={60}
