@@ -699,9 +699,6 @@ select:focus {
 }
 
 /* OpenStreetMap tiles are light; invert them into a dark map that matches the theme. */
-.map .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6);
-}
 
 /* "The fallen" announcement */
 .fallen {
