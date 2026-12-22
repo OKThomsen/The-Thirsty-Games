@@ -1,9 +1,11 @@
 import {
   DEFAULT_HOTSPOT_RADIUS_M,
   DEFAULT_POI_TASK,
+  distanceM,
   MIN_ZONE_RADIUS_M,
   ODENSE,
   presetLoot,
+  districtIndexAt,
   snapToDistrictLines,
   type ArenaLayout,
   type LatLng,
@@ -28,7 +30,7 @@ import type { Arena } from '../../types';
 import { ItemListEditor } from './TributeEditor';
 import { LootChancesPanel } from '../../components/LootChancesPanel';
 
-type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia' | 'cut' | 'name';
+type Tool = 'select' | 'bar' | 'poi' | 'zone' | 'cornucopia' | 'cut' | 'name' | 'merge';
 type Draft = ArenaLayout & { name: string };
 
 const blank: Draft = {
@@ -54,17 +56,20 @@ const TOOL_LABEL: Record<Tool, string> = {
   cornucopia: '🏛️ Cornucopia',
   cut: '✂️ Cut districts',
   name: '🏷️ Name districts',
+  merge: '🔗 Merge districts',
 };
 
 const TOOL_HELP: Record<Tool, string> = {
   select:
-    'Move around the map without adding anything. Drag pins to move them; click a bar or point of interest to edit it.',
+    'Move around the map without adding anything. Drag pins to move them; click a bar or point of interest to edit it, or a cut to highlight it.',
   bar: 'Click the map to add a bar. Drag pins to move them.',
   poi: 'Click the map to add a point of interest: players take a photo there to unlock its items.',
   zone: 'Click the map to move the centre of the play zone.',
   cornucopia: 'Click the map to place the cornucopia (where the game starts).',
-  cut: 'Click points from the zone edge or a cut, across, to the edge or a cut again, then Finish cut. Clicks near a line snap onto it, so a cut can start and end on another cut to make a district inside it.',
-  name: 'Click inside a part of the zone to name it. Drag names to move them: the part a name sits in gets it.',
+  cut: 'Click points anywhere, then Finish cut. Every area the lines (and the zone edge) enclose becomes a part you can name. Clicks near a line snap onto it; clicking near the first point closes the loop and finishes the cut.',
+  name: 'Click inside an enclosed part to name it. Drag names to move them: the part a name sits in gets it.',
+  merge:
+    'Click a named district, then a part next to it (named or not): all of it becomes the first district.',
 };
 
 /** Design an arena: the play zone, the cornucopia and the bars (hotspots). */
@@ -85,6 +90,11 @@ export function ArenaEditorPage() {
   const [drawing, setDrawing] = useState<LatLng[]>([]);
   /** The district name being edited in the list. */
   const [nameOf, setNameOf] = useState<number | null>(null);
+  /** The cut highlighted on the map and in the list. */
+  const [cutOf, setCutOf] = useState<number | null>(null);
+  /** Merging: the district clicked first, which the next part clicked joins. */
+  const [mergeInto, setMergeInto] = useState<number | null>(null);
+  const [mergeNote, setMergeNote] = useState<string | null>(null);
   /** The bar whose loot is open in the list. */
   const [lootOf, setLootOf] = useState<number | null>(null);
 
@@ -129,12 +139,61 @@ export function ArenaEditorPage() {
     const next = { ...districts, ...change };
     update({ districts: next.cuts.length === 0 && next.names.length === 0 ? null : next });
   };
-  const finishCut = () => {
-    if (drawing.length >= 2) updateDistricts({ cuts: [...districts.cuts, drawing] });
+  const finishCut = (points = drawing) => {
+    if (points.length >= 2) updateDistricts({ cuts: [...districts.cuts, points] });
     setDrawing([]);
+  };
+  const removeCut = (index: number) => {
+    updateDistricts({ cuts: districts.cuts.filter((_, j) => j !== index) });
+    setCutOf(null);
+  };
+  /** Highlights a cut and scrolls its row in the list into view. */
+  const highlightCut = (index: number | null) => {
+    setCutOf(index);
+    if (index === null) return;
+    setTimeout(
+      () =>
+        document
+          .getElementById(`cut-${index}`)
+          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      0,
+    );
+  };
+  /** The second click of a merge: the part at `point` (and its whole district) joins `into`. */
+  const merge = (into: number, point: LatLng) => {
+    const other = districtIndexAt(draft.zone, districts, point);
+    if (other === null) {
+      setMergeNote('That spot is not inside an enclosed part.');
+      return;
+    }
+    if (other === into) {
+      setMergeNote('That part is already in this district – click another one.');
+      return;
+    }
+    const target = districts.names[into]!;
+    const joined = {
+      ...target,
+      also: [
+        ...(target.also ?? []),
+        ...(other === -1
+          ? [point]
+          : [districts.names[other]!.at, ...(districts.names[other]!.also ?? [])]),
+      ],
+    };
+    updateDistricts({
+      names: districts.names.map((n, j) => (j === into ? joined : n)).filter((_, j) => j !== other),
+    });
+    setMergeInto(null);
+    setMergeNote(
+      other === -1
+        ? `The part joined ${target.name}.`
+        : `${districts.names[other]!.name} joined ${target.name}.`,
+    );
   };
   const pickTool = (t: Tool) => {
     if (tool === 'cut' && t !== 'cut') setDrawing([]);
+    setMergeInto(null);
+    setMergeNote(null);
     setTool(t);
   };
 
@@ -152,14 +211,38 @@ export function ArenaEditorPage() {
   };
 
   const onMapClick = (point: LatLng, metresPerPixel: number) => {
-    // The hand: clicking the map itself does nothing.
-    if (tool === 'select') return;
+    // The hand: clicking the map itself only clears a highlighted cut.
+    if (tool === 'select') {
+      setCutOf(null);
+      return;
+    }
     if (tool === 'cut') {
+      const snapM = SNAP_PX * metresPerPixel;
+      // Near the first point: the loop is closed and the cut finished.
+      if (drawing.length >= 3 && distanceM(point, drawing[0]!) <= snapM) {
+        finishCut([...drawing, drawing[0]!]);
+        return;
+      }
       // Near the zone edge or another cut: onto it, so the cut visibly meets it.
-      setDrawing([
-        ...drawing,
-        snapToDistrictLines(draft.zone, districts, point, SNAP_PX * metresPerPixel),
-      ]);
+      setDrawing([...drawing, snapToDistrictLines(draft.zone, districts, point, snapM)]);
+      return;
+    }
+    if (tool === 'merge') {
+      if (mergeInto !== null) {
+        merge(mergeInto, point);
+        return;
+      }
+      const index = districtIndexAt(draft.zone, districts, point);
+      if (index === null || index === -1) {
+        setMergeNote(
+          index === null
+            ? 'That spot is not inside an enclosed part.'
+            : 'That part has no name yet – click a named district first.',
+        );
+        return;
+      }
+      setMergeInto(index);
+      setMergeNote(null);
       return;
     }
     if (tool === 'name') {
@@ -206,16 +289,34 @@ export function ArenaEditorPage() {
           onChange={(e) => update({ name: e.target.value })}
         />
         <div className="tools">
-          {(['select', 'bar', 'poi', 'zone', 'cornucopia', 'cut', 'name'] as const).map((t) => (
-            <button key={t} className={tool === t ? 'primary' : ''} onClick={() => pickTool(t)}>
-              {TOOL_LABEL[t]}
-            </button>
-          ))}
+          {(['select', 'bar', 'poi', 'zone', 'cornucopia', 'cut', 'name', 'merge'] as const).map(
+            (t) => (
+              <button key={t} className={tool === t ? 'primary' : ''} onClick={() => pickTool(t)}>
+                {TOOL_LABEL[t]}
+              </button>
+            ),
+          )}
         </div>
         <p className="muted small">{TOOL_HELP[tool]}</p>
+        {tool === 'merge' && (
+          <p className="small">
+            {mergeInto !== null
+              ? `Now click the part that should join ${districts.names[mergeInto]?.name ?? ''}.`
+              : (mergeNote ?? 'Click the district to merge into.')}
+            {mergeInto !== null && (
+              <button className="ghost small" onClick={() => setMergeInto(null)}>
+                Cancel
+              </button>
+            )}
+          </p>
+        )}
         {tool === 'cut' && (
           <div className="row">
-            <button className="primary small" disabled={drawing.length < 2} onClick={finishCut}>
+            <button
+              className="primary small"
+              disabled={drawing.length < 2}
+              onClick={() => finishCut()}
+            >
               ✓ Finish cut ({drawing.length} points)
             </button>
             <button
@@ -234,13 +335,19 @@ export function ArenaEditorPage() {
             </button>
           </div>
         )}
-        <details className="loot-details" open={tool === 'cut' || tool === 'name' || undefined}>
+        <details
+          className="loot-details"
+          open={
+            tool === 'cut' || tool === 'name' || tool === 'merge' || cutOf !== null || undefined
+          }
+        >
           <summary>
             🗺️ Districts ({districts.names.length} named, {districts.cuts.length} cuts)
           </summary>
           <p className="muted small">
-            Cut the zone into parts and name them (Midtbyen, Eventyrhaven…). Photos and videos are
-            tagged with the district they were taken in.
+            Draw lines to enclose parts of the map and name them (Midtbyen, Eventyrhaven…); merge
+            neighbouring parts into one district. Photos and videos are tagged with the district
+            they were taken in.
           </p>
           <ul className="bar-list">
             {districts.names.map((n, i) => (
@@ -259,29 +366,43 @@ export function ArenaEditorPage() {
                     })
                   }
                 />
+                {(n.also?.length ?? 0) > 0 && (
+                  <button
+                    className="ghost small"
+                    title="Undo the merges: the joined parts lose this name"
+                    onClick={() =>
+                      updateDistricts({
+                        names: districts.names.map((x, j) =>
+                          j === i ? { name: x.name, at: x.at } : x,
+                        ),
+                      })
+                    }
+                  >
+                    🔗 +{n.also!.length} ↺
+                  </button>
+                )}
                 <button
                   className="ghost"
                   title="Remove name"
-                  onClick={() =>
-                    updateDistricts({ names: districts.names.filter((_, j) => j !== i) })
-                  }
+                  onClick={() => {
+                    updateDistricts({ names: districts.names.filter((_, j) => j !== i) });
+                    setMergeInto(null);
+                  }}
                 >
                   ✕
                 </button>
               </li>
             ))}
             {districts.cuts.map((c, i) => (
-              <li key={`cut-${i}`}>
-                <span className="muted small">
-                  ✂️ Cut {i + 1} ({c.length} points)
-                </span>
+              <li key={`cut-${i}`} id={`cut-${i}`} className={cutOf === i ? 'selected' : ''}>
                 <button
-                  className="ghost"
-                  title="Remove cut"
-                  onClick={() =>
-                    updateDistricts({ cuts: districts.cuts.filter((_, j) => j !== i) })
-                  }
+                  className="ghost small"
+                  title="Highlight this cut on the map"
+                  onClick={() => highlightCut(cutOf === i ? null : i)}
                 >
+                  ✂️ Cut {i + 1} ({c.length} points)
+                </button>
+                <button className="ghost" title="Remove cut" onClick={() => removeCut(i)}>
                   ✕
                 </button>
               </li>
@@ -407,6 +528,7 @@ export function ArenaEditorPage() {
             area={draft.zone}
             districts={districts}
             onSelectName={setNameOf}
+            highlight={mergeInto ?? undefined}
             onMoveName={(i, at) =>
               updateDistricts({
                 names: districts.names.map((x, j) => (j === i ? { ...x, at } : x)),
@@ -418,9 +540,35 @@ export function ArenaEditorPage() {
               key={i}
               positions={c}
               interactive={false}
-              pathOptions={{ color: '#fff', weight: 1, opacity: 0.5, dashArray: '2 4' }}
+              pathOptions={
+                cutOf === i
+                  ? { color: '#d9a62e', weight: 4, opacity: 1, dashArray: undefined }
+                  : { color: '#fff', weight: 1, opacity: 0.5, dashArray: '2 4' }
+              }
             />
           ))}
+          {cutOf !== null &&
+            districts.cuts[cutOf]?.map((p, i) => (
+              <CircleMarker
+                key={`cut-point-${i}`}
+                center={p}
+                radius={3}
+                interactive={false}
+                pathOptions={{ color: '#d9a62e', fillOpacity: 1 }}
+              />
+            ))}
+          {/* With the hand, a wide invisible line over each cut makes it easy to click. */}
+          {tool === 'select' &&
+            districts.cuts.map((c, i) => (
+              <Polyline
+                key={`hit-${i}`}
+                positions={c}
+                pathOptions={{ opacity: 0, weight: 14, bubblingMouseEvents: false }}
+                eventHandlers={{ click: () => highlightCut(cutOf === i ? null : i) }}
+              >
+                <Tooltip sticky>Cut {i + 1}</Tooltip>
+              </Polyline>
+            ))}
           {drawing.length > 0 && (
             <>
               <Polyline

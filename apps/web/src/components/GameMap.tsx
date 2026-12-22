@@ -2,7 +2,7 @@ import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
 import { BAR_PHOTO_TASK, districtShapes, ODENSE, type Districts } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Circle,
   MapContainer,
@@ -268,26 +268,34 @@ export function DistrictLayer({
   districts,
   onMoveName,
   onSelectName,
+  highlight,
 }: {
   area: ZoneCircle;
   districts: Districts | null | undefined;
   onMoveName?: (index: number, at: LatLng) => void;
   onSelectName?: (index: number) => void;
+  /** A district drawn brighter (the arena editor while merging). */
+  highlight?: number;
 }) {
+  const shapes = useMemo(() => districtShapes(area, districts), [area, districts]);
   if (!districts) return null;
-  const shapes = districtShapes(area, districts);
   return (
     <>
       {shapes.map((shape, i) => (
         <Polygon
-          key={`${i}-${shape.outline.length}`}
-          positions={shape.outline}
+          key={`${i}-${shape.outline.length}-${shape.holes.length}`}
+          positions={[shape.outline, ...shape.holes]}
           interactive={false}
           pathOptions={{
             color: districtColor(shape.index),
-            weight: 2,
+            weight: highlight !== undefined && shape.index === highlight ? 4 : 2,
             opacity: 0.7,
-            fillOpacity: shape.index < 0 ? 0.04 : 0.12,
+            fillOpacity:
+              highlight !== undefined && shape.index === highlight
+                ? 0.35
+                : shape.index < 0
+                  ? 0.04
+                  : 0.12,
             dashArray: shape.index < 0 ? '4 6' : undefined,
           }}
         />
