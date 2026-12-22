@@ -215,9 +215,7 @@ database backups, so keep your own copy.
 ## Production (pubcrawl.kjaer-thomsen.dk)
 
 **Branches:** `main` is where work happens; `production` is what the server runs. Merge `main`
-into `production` to deploy with `sh scripts/deploy-merge.sh` (run on `production`): `production`
-keeps only what the deployment needs, so it can't fast-forward; the script merges `origin/main`,
-removes the dev-only files again (README, tests, lint configs, drizzle snapshots, seed) and commits.
+into `production` to deploy: `git merge --ff-only origin/main` on `production`.
 
 The game runs on the same server as the portfolio site and the pool tournament platform, from a
 clone of this repo in `~/Projects/The-Thirsty-Games`. HTTPS comes from the server's **shared
