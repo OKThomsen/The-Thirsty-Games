@@ -24,6 +24,7 @@ import {
   Bars,
   Caches,
   BaseMap,
+  CenterOn,
   DistrictLayer,
   Cornucopia,
   FitZone,
@@ -178,6 +179,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const gps = useSendPosition(game !== null && game.status !== 'finished' && !test.active && alive);
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const closeSheet = useCallback(() => setSheet(null), []);
+  // Goes up with each tap on the player's picture: the map moves to where they are.
+  const [centered, setCentered] = useState(0);
   // News up to here was read before the board was opened: the rest is marked new on it.
   const [newsSince, setNewsSince] = useState(0);
   const radio = useMutation({
@@ -437,6 +440,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
 
       <BaseMap className="map player-map">
         <FitZone zone={game.zone} snug />
+        <CenterOn spot={me.position} times={centered} />
         <DistrictLayer area={game.startZone} districts={game.districts} />
         <Zone zone={zone} />
         <NextZone shrink={game.zoneShrink} />
@@ -475,12 +479,22 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
 
-      {/* Top left: health (tap for the player's own page), and what needs attention under it. */}
+      {/* Top left: their picture (tap: the map moves to them) and health (tap: their own page),
+          and what needs attention under it. */}
       <div className="hud-top">
-        <button className="hud-hp" aria-label="You and the game" onClick={() => setSheet('me')}>
-          <Avatar name={name} avatar={avatar} size={34} />
-          <HpBar hp={me.hp} maxHp={me.maxHp} />
-        </button>
+        <div className="hud-hp">
+          <button
+            aria-label="Show where I am"
+            onClick={() =>
+              me.position ? setCentered((n) => n + 1) : setNotice('📍 No position yet.')
+            }
+          >
+            <Avatar name={name} avatar={avatar} size={34} />
+          </button>
+          <button aria-label="You and the game" onClick={() => setSheet('me')}>
+            <HpBar hp={me.hp} maxHp={me.maxHp} />
+          </button>
+        </div>
         <div className="hud-alerts">
           {!me.alive && (
             <p className="warning">You have fallen. Join the gamemaster for a drink.</p>

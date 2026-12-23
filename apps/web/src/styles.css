@@ -432,14 +432,20 @@ select:focus {
 .hud-hp {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   width: min(13rem, 100%);
-  padding: 0.35rem 0.6rem 0.35rem 0.35rem;
+  border: 1px solid var(--line);
   border-radius: 999px;
   background: rgba(23, 23, 27, 0.9);
 }
-.hud-hp .hp {
+/* Two buttons side by side, each filling its end of the pill so they're easy to hit. */
+.hud-hp button {
+  padding: 0.35rem 0.25rem 0.35rem 0.35rem;
+  border: 0;
+  background: none;
+}
+.hud-hp button:last-child {
   flex: 1;
+  padding: 0.75rem 0.6rem 0.75rem 0.25rem;
 }
 .hud-top > .hud-alerts {
   display: grid;

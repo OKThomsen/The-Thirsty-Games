@@ -93,6 +93,21 @@ export function FitZone({
   return null;
 }
 
+/** Zoom when jumping to a spot: the streets around it. Someone zoomed in closer stays there. */
+const SPOT_ZOOM = 16;
+
+/** Moves the map to `spot` each time `times` goes up (the player's "where am I"). */
+export function CenterOn({ spot, times }: { spot: LatLng | null; times: number }) {
+  const map = useMap();
+  const done = useRef(times);
+  useEffect(() => {
+    if (!spot || times === done.current) return;
+    done.current = times;
+    map.flyTo(spot, Math.max(map.getZoom(), SPOT_ZOOM), { duration: 0.6 });
+  }, [map, spot, times]);
+  return null;
+}
+
 /**
  * Keeps the whole zone in view, zooming smoothly (not in steps) as it closes in: for /live.
  */
