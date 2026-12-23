@@ -78,6 +78,9 @@ export interface ReplayJob {
   temp: string;
 }
 
+/** How big to draw a hazard from an old game, when only the bar it was near is known. */
+const ROUGH_HAZARD_M = 100;
+
 /** A place's name, also once it's a ruin. */
 const plain = (name: string) => name.replace(/^Ruin of /, '');
 
@@ -241,16 +244,26 @@ export async function collectReplay(
   /** The latest news up to `at` about `what` that names a place, and that place. */
   const roughly = (kind: 'hazard' | 'airdrop', what: string, at: number) => {
     const known = [
-      ...places.filter((p) => p.kind !== 'airdrop').map((p) => ({ name: plain(p.name), spot: p })),
-      ...(game.districts?.names ?? []).map((d) => ({ name: d.name, spot: d.at })),
+      ...places
+        .filter((p) => p.kind !== 'airdrop')
+        .map((p) => ({
+          name: plain(p.name),
+          spot: { lat: p.lat, lng: p.lng },
+          words: ['near'],
+          district: false,
+        })),
+      ...(game.districts?.names ?? []).map((d) => ({
+        name: d.name,
+        spot: d.at,
+        words: ['in', 'all of', 'filled'],
+        district: true,
+      })),
     ].sort((a, b) => b.name.length - a.name.length);
     for (const e of [...said].reverse()) {
       if (e.at > at + 1000 || at - e.at > 65 * 60_000) continue;
       if (e.kind !== kind || !e.message.includes(what)) continue;
-      const place = known.find((k) =>
-        ['near', 'in', 'of', 'filled'].some((w) => e.message.includes(`${w} ${k.name}`)),
-      );
-      if (place) return { name: place.name, spot: { lat: place.spot.lat, lng: place.spot.lng } };
+      const place = known.find((k) => k.words.some((w) => e.message.includes(`${w} ${k.name}`)));
+      if (place) return place;
     }
     return null;
   };
@@ -284,14 +297,25 @@ export async function collectReplay(
       if (h.text.includes('is closing in')) add(null);
     } else if (h.kind === 'hazard') {
       if (/\bwill\b|\bcleared\b|called off/.test(h.text)) continue;
-      const hazard = landedAt(hazards, at, (x) => h.text.startsWith(x.name));
+      let hazard = landedAt(hazards, at, (x) => h.text.startsWith(x.name));
       if (!hazard) {
         const name = h.text.replace(/( has (arrived|filled)| fills all of | near ).*$/, '');
-        add(roughly('hazard', name, at)?.spot ?? null);
-        continue;
+        const where = roughly('hazard', name, at);
+        if (!where) {
+          add(null);
+          continue;
+        }
+        const over = said.find((e) => e.at > at && e.message === `The ${name} has cleared.`);
+        hazard = {
+          ...{ name, warned: null, due: null, from: at, to: over?.at ?? null },
+          area: where.district ? null : { center: where.spot, radiusM: ROUGH_HAZARD_M },
+          district: where.district ? where.name : null,
+        };
+        hazards.push(hazard);
       }
+      const { district } = hazard;
       const effect = { kind: 'hazard' as const, index: hazards.indexOf(hazard) };
-      const area = hazard.area ?? around(shapes.filter((s) => s.name === hazard.district));
+      const area = hazard.area ?? around(shapes.filter((s) => s.name === district));
       notes.push({
         ...{ at: hazard.from!, icon: h.icon, text: h.text, minor: false, effect },
         spot: area?.center ?? null,
@@ -308,7 +332,9 @@ export async function collectReplay(
       if (!drop) {
         const where = roughly('airdrop', 'is coming', at);
         const text = where ? `The airdrop has landed near ${where.name}!` : h.text;
-        notes.push({ at, icon: h.icon, text, spot: where?.spot ?? null, minor: false });
+        const spot = where?.spot ?? null;
+        const effect = spot ? { kind: 'drop' as const, at: spot } : undefined;
+        notes.push({ at, icon: h.icon, text, spot, effect, minor: false });
         continue;
       }
       const spot = { lat: drop.lat, lng: drop.lng };

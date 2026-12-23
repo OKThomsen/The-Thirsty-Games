@@ -125,7 +125,7 @@ export async function loadMap(job: ReplayJob, look: Look): Promise<GameMap> {
     h.area?.center ?? job.districts?.names.find((n) => n.name === h.district)?.at;
 
   const draw = (ctx: SKRSContext2D, t: number, view: View) => {
-    const { k, c, at, line, circle, hazardArea, mark, gadget } = project(ctx, view);
+    const { k, c, at, px, line, circle, hazardArea, mark, gadget } = project(ctx, view);
     ctx.fillStyle = '#232227';
     ctx.fillRect(0, 0, W, H);
     ctx.drawImage(base, W / 2 - c.x * k, H / 2 - c.y * k, base.width * k, base.height * k);
@@ -161,16 +161,19 @@ export async function loadMap(job: ReplayJob, look: Look): Promise<GameMap> {
       ctx.beginPath();
       hazardArea(h);
       if (state === 'landed') {
-        ctx.fillStyle = 'rgba(155, 61, 255, 0.28)';
+        // A whole district stays readable; a small cloud must stand out from far away.
+        ctx.fillStyle = `rgba(155, 61, 255, ${h.area ? 0.5 : 0.32})`;
         ctx.fill('evenodd');
       } else ctx.setLineDash([10, 8]);
-      ctx.strokeStyle = '#9b3dff';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c48bff';
+      ctx.lineWidth = 3;
       ctx.stroke();
       ctx.setLineDash([]);
       const spot = hazardSpot(h);
       const words = `☣ ${h.name}${state === 'coming' ? countdown(h.due, t) : ''}`;
-      if (spot) label(ctx, words, at(spot).x, at(spot).y, { size: 17, color: '#dcc2ff' });
+      // Under a circle, so the label doesn't hide it.
+      const under = h.area ? px(h.area.radiusM) + 16 : 0;
+      if (spot) label(ctx, words, at(spot).x, at(spot).y + under, { size: 17, color: '#dcc2ff' });
     }
 
     const close = view.radiusM < 700;
