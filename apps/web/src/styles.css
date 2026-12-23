@@ -1845,7 +1845,11 @@ table.stats tr.survivor td {
 }
 .search-list-icon {
   display: inline-block;
-  width: 1.6rem;
+  min-width: 1.6rem;
+}
+.search-list-icon:has(.avatar) {
+  margin-right: 0.6rem;
+  vertical-align: middle;
 }
 .player-search {
   position: relative;

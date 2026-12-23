@@ -9,6 +9,7 @@ import {
 import { Fragment, useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { BattleFighter, BattleLogEntry, MyBattle, Side } from '../types';
+import { Avatar } from './AvatarPicker';
 import { LootPile } from './BarLoot';
 import { SearchList } from './SearchList';
 import { FightCamera } from './FightCamera';
@@ -383,7 +384,7 @@ export function ChallengeCard({
   onChallenge,
   onCancel,
 }: {
-  tributes: { id: number; name: string }[];
+  tributes: { id: number; name: string; avatar: string | null }[];
   busy: boolean;
   onChallenge: (tributeId: number) => void;
   onCancel: () => void;
@@ -395,7 +396,11 @@ export function ChallengeCard({
       <h3>⚔ Who do you fight?</h3>
       <SearchList
         label="Search tributes"
-        options={tributes.map((t) => ({ value: t.id, name: t.name }))}
+        options={tributes.map((t) => ({
+          value: t.id,
+          name: t.name,
+          icon: <Avatar name={t.name} avatar={t.avatar} size={32} />,
+        }))}
         value={target}
         onChange={setTarget}
       />

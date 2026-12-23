@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { matchesSearch } from '../format';
 
 /** Picks one from a list that's all there to see, with a search field above it to narrow it down. */
@@ -10,7 +10,7 @@ export function SearchList<T extends string | number>({
 }: {
   /** What is searched, e.g. "Search tributes". */
   label: string;
-  options: { value: T; name: string; icon?: string }[];
+  options: { value: T; name: string; icon?: ReactNode }[];
   value: T | null;
   onChange: (value: T) => void;
 }) {

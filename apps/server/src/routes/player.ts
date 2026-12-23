@@ -17,6 +17,7 @@ import {
 import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
+import { avatarUrl, removeAvatar, replaceAvatar } from '../avatars.js';
 import type { Database } from '../db/client.js';
 import {
   airstrikes,
@@ -82,7 +83,6 @@ const hotspotBody = {
   additionalProperties: false,
   properties: { hotspotId: { type: 'integer', minimum: 1 } },
 } as const;
-import { removeAvatar, replaceAvatar } from '../avatars.js';
 
 const itemBody = {
   type: 'object',
@@ -163,7 +163,9 @@ export const playerRoutes: FastifyPluginAsync<{
     const others = await db
       .select({
         id: tributes.id,
+        userId: tributes.userId,
         name: users.displayName,
+        avatar: users.avatar,
         // Public once announced: the tracker can't pick them.
         fallen: sql<boolean>`${tributes.deathAnnouncedAt} is not null`,
       })
@@ -224,8 +226,11 @@ export const playerRoutes: FastifyPluginAsync<{
         remaining: counts?.remaining ?? 0,
         latestFallen: await latestFallen(db, game.id),
         news: await newsFor(db, game.id, tribute.id),
-        // Names only, to pick an opponent: who is alive stays secret.
-        tributes: others,
+        // Names and pictures only, to pick an opponent: who is alive stays secret.
+        tributes: others.map(({ userId, avatar, ...t }) => ({
+          ...t,
+          avatar: avatarUrl(userId, avatar),
+        })),
         // Only the caches right around the player: the rest of the ground stays unknown.
         caches: game.status === 'running' ? await cachesNear(db, game.id, tribute) : [],
       },

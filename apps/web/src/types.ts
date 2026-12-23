@@ -255,7 +255,7 @@ export interface MyGame {
      * The other tributes, to pick an opponent (alive or not is secret; `fallen` only once a death
      * is announced).
      */
-    tributes: { id: number; name: string; fallen: boolean }[];
+    tributes: { id: number; name: string; avatar: string | null; fallen: boolean }[];
     /** Caches close enough to see. */
     caches: Cache[];
   } | null;
