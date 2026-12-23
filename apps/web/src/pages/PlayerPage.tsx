@@ -70,19 +70,23 @@ function useSendPosition(enabled: boolean) {
       setStatus('This browser has no GPS.');
       return;
     }
+    const send = ({ coords }: GeolocationPosition) => {
+      lastSent.current = Date.now();
+      void api('/me/position', {
+        method: 'POST',
+        body: { lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy },
+      }).catch(() => setStatus('Could not reach the server; retrying.'));
+    };
+    // Fixes that come too soon wait their turn (the newest one counts): someone who walks up to
+    // a place and stands still may not get another.
+    let later: ReturnType<typeof setTimeout> | undefined;
     const watch = navigator.geolocation.watchPosition(
       (pos) => {
         setStatus(`GPS ok (±${Math.round(pos.coords.accuracy)} m)`, true);
-        if (Date.now() - lastSent.current < SEND_EVERY_MS) return;
-        lastSent.current = Date.now();
-        void api('/me/position', {
-          method: 'POST',
-          body: {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracyM: pos.coords.accuracy,
-          },
-        }).catch(() => setStatus('Could not reach the server; retrying.'));
+        clearTimeout(later);
+        const wait = lastSent.current + SEND_EVERY_MS - Date.now();
+        if (wait <= 0) send(pos);
+        else later = setTimeout(() => send(pos), wait);
       },
       (error) =>
         setStatus(
@@ -92,7 +96,10 @@ function useSendPosition(enabled: boolean) {
         ),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 30_000 },
     );
-    return () => navigator.geolocation.clearWatch(watch);
+    return () => {
+      clearTimeout(later);
+      navigator.geolocation.clearWatch(watch);
+    };
   }, [enabled]);
   return { status, ok };
 }
