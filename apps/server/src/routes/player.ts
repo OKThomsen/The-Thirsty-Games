@@ -68,6 +68,7 @@ import {
   positionOf,
 } from '../games/state.js';
 import type { LiveHub } from '../live.js';
+import { recordMoment } from '../games/moments.js';
 import { trackedBy, watchersOf } from '../games/tracker.js';
 import {
   announcedAirstrikes,
@@ -396,6 +397,11 @@ export const playerRoutes: FastifyPluginAsync<{
         .update(tributes)
         .set({ trackerTargetId: target.id })
         .where(eq(tributes.id, tribute.id));
+      await recordMoment(db, game.id, {
+        kind: 'track',
+        tributeId: tribute.id,
+        targetId: target.id,
+      });
       hub.gameChanged(game.id);
       return reply.code(204).send();
     },

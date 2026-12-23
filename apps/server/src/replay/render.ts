@@ -2,8 +2,8 @@ import {
   aliveAt,
   AWARDS_PER_PAGE,
   buildStoryboard,
-  CLIP_S,
   itemByKey,
+  type Cut,
   replayZone,
   type ReplayFight,
   type Scene,
@@ -16,6 +16,7 @@ import {
   type Image,
   type SKRSContext2D,
 } from '@napi-rs/canvas';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ReplayJob } from './data.js';
 import {
@@ -34,7 +35,7 @@ import {
   type Look,
 } from './draw.js';
 import { ATTRIBUTION, loadMap } from './map.js';
-import { clipFrames, encoder, FPS, HEIGHT, toJpeg, WIDTH } from './media.js';
+import { clip, encoder, FPS, HEIGHT, soundtrack, toJpeg, videoLength, WIDTH } from './media.js';
 
 /** Told apart on a dark map; reused when there are more tributes. */
 const COLORS = [
@@ -93,6 +94,20 @@ interface Picture {
   /** Clips: files with the frames, and which one `image` is. */
   frames: string[];
   shown: number;
+  /** Clips: what's heard. */
+  sound: Buffer | null;
+}
+
+/** Finds out how long the videos are: the storyboard depends on it. */
+async function measure(job: ReplayJob) {
+  for (const p of job.input.photos) {
+    const file = p.video && job.photos[p.id];
+    if (file) p.videoS = await videoLength(file.path);
+  }
+  for (const f of job.input.fights) {
+    const path = job.clips[f.id];
+    if (path) f.filmS = await videoLength(path);
+  }
 }
 
 /** Seconds of a fight's scene before its clip (or its blows) start; buildStoryboard counts on it. */
@@ -111,26 +126,26 @@ async function picturesFor(
   temp: string,
   index: number,
 ): Promise<Picture[]> {
-  const clip = async (path: string, name: string, fromEnd: boolean): Promise<Picture> => {
-    const frames = await clipFrames(path, temp, name, CLIP_S, fromEnd);
-    return { frames, shown: 0, image: frames[0] ? await readable(frames[0]) : null };
+  const film = async (path: string, cuts: Cut[]): Promise<Picture> => {
+    const { frames, sound } = await clip(path, temp, `clip${index}`, cuts);
+    return { frames, sound, shown: 0, image: frames[0] ? await readable(frames[0]) : null };
   };
   if (scene.kind === 'fight') {
     const path = scene.clipS > 0 && job.clips[scene.id];
-    return path ? [await clip(path, `fight${index}`, true)] : [];
+    return path ? [await film(path, scene.cuts)] : [];
   }
   if (scene.kind !== 'photos') return [];
   return Promise.all(
     scene.ids.map(async (id) => {
       const file = job.photos[id];
-      if (!file) return { frames: [], shown: 0, image: null };
-      if (file.video) return clip(file.path, `photo${id}`, false);
+      if (!file) return { frames: [], shown: 0, sound: null, image: null };
+      if (file.video) return film(file.path, [{ from: 0, s: scene.clipS }]);
       let image = await readable(file.path);
       if (!image) {
         const jpeg = await toJpeg(file.path, join(temp, `still${id}.jpg`));
         image = jpeg ? await readable(jpeg) : null;
       }
-      return { frames: [], shown: 0, image };
+      return { frames: [], shown: 0, sound: null, image };
     }),
   );
 }
@@ -158,17 +173,18 @@ function held(
         ? never
         : [0.5 + 0.22 * pictures.length, 0.4];
     case 'notes':
+      if (scene.effect) return never;
       return [0.35 + 0.7 * scene.notes.length, 0.4];
     default:
       return [0.45, 0.5];
   }
 }
 
-/** Moves clips to the frame for this time; short ones start over. */
+/** Moves clips to the frame for this time. */
 async function play(pictures: Picture[], seconds: number) {
   for (const p of pictures) {
     if (p.frames.length < 2 || seconds < 0) continue;
-    const frame = Math.floor(seconds * FPS) % p.frames.length;
+    const frame = Math.min(p.frames.length - 1, Math.floor(seconds * FPS + 1e-6));
     if (frame === p.shown) continue;
     p.image = (await readable(p.frames[frame]!)) ?? p.image;
     p.shown = frame;
@@ -179,6 +195,7 @@ async function play(pictures: Picture[], seconds: number) {
 export async function renderReplay(job: ReplayJob, progress: (done: number) => void) {
   const { input, temp } = job;
   loadFonts();
+  await measure(job);
   const names = new Map(input.tributes.map((t) => [t.id, t.name]));
   const name = (id: number) => names.get(id) ?? 'Someone';
   const colors = new Map(input.tributes.map((t, i) => [t.id, COLORS[i % COLORS.length]!]));
@@ -209,7 +226,9 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
   const back = behind.getContext('2d');
   back.scale(WIDTH / W, HEIGHT / H);
 
-  const out = encoder(job.out);
+  const film = join(temp, 'film.mp4');
+  const out = encoder(film);
+  const heard = await soundtrack(join(temp, 'sound.pcm'));
   let done = 0;
   let view: View = {
     center: input.startZone.center,
@@ -221,6 +240,8 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
     const from = view;
     if ('view' in scene) view = scene.view;
     const pictures = await picturesFor(scene, job, temp, i);
+    for (const { sound } of pictures)
+      if (sound) await heard.add(sound, done / FPS + (scene.kind === 'fight' ? FIGHT_INTRO_S : 0));
     // Scenes standing still start where the travelling before them ended.
     const still = 'at' in scene;
     // Before a fight (and its chapter) nobody has fallen yet; everything else is the aftermath.
@@ -259,8 +280,11 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
       await out.write(last);
       if (++done % FPS === 0) progress(done / total);
     }
+    // Hundreds of frames each: gone as soon as they've been shown.
+    for (const file of new Set(pictures.flatMap((p) => p.frames))) await rm(file, { force: true });
   }
   await out.finish();
+  await heard.finish(film, total / FPS, job.out);
   return total / FPS;
 
   /** The time, and how many are left. */
@@ -332,6 +356,12 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
       );
       c.restore();
     } else if (scene.kind === 'notes') {
+      if (scene.effect) {
+        c.save();
+        c.globalAlpha = a;
+        map.effect(c, scene.view, scene.effect, u);
+        c.restore();
+      }
       hud(c, now);
       scene.notes.forEach((n, i) =>
         lowerThird(
@@ -372,7 +402,8 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
     const n = pictures.length;
     const columns = n <= 3 ? n : Math.ceil(n / 2);
     const rows = n <= 3 ? 1 : 2;
-    const cellW = Math.min(rows === 1 ? 560 : 400, (W - 120) / columns);
+    const alone = scene.clipS > 0 ? 960 : 560;
+    const cellW = Math.min(rows === 1 ? alone : 400, (W - 120) / columns);
     const cellH = (H - 230) / rows;
     pictures.forEach((p, i) => {
       const photo = input.photos.find((x) => x.id === scene.ids[i])!;
@@ -413,7 +444,7 @@ export async function renderReplay(job: ReplayJob, progress: (done: number) => v
       : 'Somewhere in the arena';
     lowerThird(
       c,
-      '📸',
+      scene.clipS > 0 ? '🎥' : '📸',
       scene.more > 0 ? `${what} · and ${scene.more} more` : what,
       fade(u, seconds),
     );

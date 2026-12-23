@@ -3,6 +3,7 @@ import { ODENSE } from './geo.js';
 import {
   aliveAt,
   buildStoryboard,
+  fightCuts,
   groupPhotos,
   replayZone,
   trackAt,
@@ -17,6 +18,7 @@ const photo = (id: number, at: number, where: string | null = 'at A'): ReplayPho
   tributeId: 1,
   at,
   video: false,
+  videoS: 0,
   where,
   spot: ODENSE,
 });
@@ -36,7 +38,7 @@ const kill = (id: number, loser: number, endedAt: number): ReplayFight => ({
   winner: 'attacker',
   log: [{ side: 'attacker', kind: 'hit', dice: [6, 6], damage: 5, hp: 0 }],
   spot: ODENSE,
-  filmed: false,
+  filmS: 0,
 });
 const game: ReplayInput = {
   name: 'Test',
@@ -108,6 +110,25 @@ describe('groupPhotos', () => {
   });
 });
 
+describe('fightCuts', () => {
+  it('shows a short film whole', () => {
+    expect(fightCuts(20, 28)).toEqual([{ from: 0, s: 20 }]);
+    expect(fightCuts(0, 28)).toEqual([]);
+  });
+  it('shows mostly the start and the end of a long one, in order and without repeats', () => {
+    for (const filmS of [28.1, 60, 600]) {
+      const cuts = fightCuts(filmS, 28);
+      const [start, middle, end] = cuts;
+      expect(cuts.reduce((sum, c) => sum + c.s, 0)).toBeCloseTo(28);
+      expect(start!.from).toBe(0);
+      expect(end!.from + end!.s).toBeCloseTo(filmS);
+      expect(middle!.from).toBeGreaterThanOrEqual(start!.s - 1e-9);
+      expect(middle!.from + middle!.s).toBeLessThanOrEqual(end!.from + 1e-9);
+      expect(Math.min(start!.s, end!.s)).toBeGreaterThan(2 * middle!.s);
+    }
+  });
+});
+
 describe('buildStoryboard', () => {
   it('tells the game in order, without going back in time', () => {
     const scenes = buildStoryboard({
@@ -138,6 +159,40 @@ describe('buildStoryboard', () => {
   it('works for a game where nothing happened', () => {
     const scenes = buildStoryboard({ ...game, finishedAt: 0, awards: 0, winners: [] });
     expect(scenes.every((s) => s.durationS > 0)).toBe(true);
+  });
+  it('plays videos one at a time, and leaves out ones that cannot be played', () => {
+    const video = (id: number, videoS: number) => ({ ...photo(id, id), video: true, videoS });
+    const scenes = buildStoryboard({
+      ...game,
+      photos: [photo(1, 1), video(2, 8), video(3, 300), video(4, 0), photo(5, 5)],
+    });
+    const shown = scenes.flatMap((s) => (s.kind === 'photos' ? [[s.ids, s.clipS]] : []));
+    expect(shown).toEqual([
+      [[1, 5], 0],
+      [[2], 8],
+      [[3], 20],
+    ]);
+  });
+  it('shows less of each video when there are many', () => {
+    const photos = Array.from({ length: 30 }, (_, i) => ({
+      ...photo(i, i * MIN),
+      video: true,
+      videoS: 60,
+    }));
+    const scenes = buildStoryboard({ ...game, photos });
+    expect(scenes.flatMap((s) => (s.kind === 'photos' ? [s.clipS] : []))).toEqual(
+      photos.map(() => 6),
+    );
+  });
+  it('moves the camera back for things that are big or far apart, within the arena', () => {
+    const note = (radiusM?: number) => ({
+      ...{ at: 5, icon: '☣', text: 'x', spot: ODENSE, minor: false, radiusM },
+    });
+    const radius = (r?: number) =>
+      buildStoryboard({ ...game, notes: [note(r)] }).flatMap((s) =>
+        s.kind === 'notes' ? [s.view.radiusM] : [],
+      )[0];
+    expect([radius(), radius(600), radius(9000)]).toEqual([320, 600, 1150]);
   });
   it('shares a moment between small news', () => {
     const note = (at: number) => ({ at, icon: '🤝', text: 'x', spot: null, minor: true });

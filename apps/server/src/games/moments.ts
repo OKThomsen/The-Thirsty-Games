@@ -58,4 +58,10 @@ export const hazardMoment = (h: {
   name: string;
   area: Circle | null;
   district: string | null;
-}): Moment => ({ kind: 'hazard', id: h.id, name: h.name, area: h.area, district: h.district });
+}): Extract<Moment, { kind: 'hazard' }> => ({
+  kind: 'hazard',
+  id: h.id,
+  name: h.name,
+  area: h.area,
+  district: h.district,
+});

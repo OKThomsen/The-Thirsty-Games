@@ -18,6 +18,8 @@ export interface ReplayPhoto {
   tributeId: number;
   at: number;
   video: boolean;
+  /** Videos: how long they are, in seconds (0: can't be played, so it's left out). */
+  videoS: number;
   /** "at Demo bar East", "in Midtbyen", or null. */
   where: string | null;
   spot: LatLng | null;
@@ -41,9 +43,23 @@ export interface ReplayFight {
     hp?: number;
   }[];
   spot: LatLng | null;
-  /** Whether someone filmed it. */
-  filmed: boolean;
+  /** Seconds of film of it; 0 when nobody filmed it. */
+  filmS: number;
 }
+
+/** What's drawn on top of the map while a note is shown. */
+export type ReplayEffect =
+  /** An airdrop comes down. */
+  | { kind: 'drop'; at: LatLng }
+  /** A hazard spreads: which one of the game's. */
+  | { kind: 'hazard'; index: number }
+  /** An explosion; an airstrike's plane flies over first. */
+  | { kind: 'blast'; at: LatLng; radiusM: number; plane: boolean }
+  | { kind: 'scan'; at: LatLng; radiusM: number }
+  /** A mine or spycam is put down. */
+  | { kind: 'plant'; at: LatLng; icon: string }
+  /** A tracker or radio reaches from one spot to another. */
+  | { kind: 'signal'; from: LatLng; to: LatLng };
 
 /** Something that happened, told in one line. */
 export interface ReplayNote {
@@ -51,6 +67,9 @@ export interface ReplayNote {
   icon: string;
   text: string;
   spot: LatLng | null;
+  /** How far around the spot the camera must show; a street corner when left out. */
+  radiusM?: number;
+  effect?: ReplayEffect;
   /** Small news (gifts, trades): shares its moment with other small news around the same time. */
   minor: boolean;
 }
@@ -83,9 +102,25 @@ export type Scene = { durationS: number } & (
   | { kind: 'chapter'; at: number; title: string; text: string; view: View }
   /** Game time runs from `from` to `to` while the camera travels to `view`. */
   | { kind: 'map'; from: number; to: number; view: View; caption: string | null }
-  | { kind: 'notes'; at: number; notes: { icon: string; text: string }[]; view: View }
-  | { kind: 'photos'; at: number; ids: number[]; more: number; where: string | null; view: View }
-  | { kind: 'fight'; at: number; id: number; clipS: number; logS: number; view: View }
+  | {
+      kind: 'notes';
+      at: number;
+      notes: { icon: string; text: string }[];
+      effect: ReplayEffect | null;
+      view: View;
+    }
+  /** `clipS`: a video, alone on the screen, plays this long. 0: photos. */
+  | {
+      kind: 'photos';
+      at: number;
+      ids: number[];
+      more: number;
+      where: string | null;
+      clipS: number;
+      view: View;
+    }
+  /** `cuts`: the parts of its film that are shown, `clipS` seconds together. */
+  | { kind: 'fight'; at: number; id: number; cuts: Cut[]; clipS: number; logS: number; view: View }
   | { kind: 'winner'; at: number }
   | { kind: 'standings' }
   | { kind: 'awards'; page: number }
@@ -97,12 +132,19 @@ export const CLOSE_VIEW_M = 320;
 /** Photos next to each other on the screen; the rest of a big group is counted. */
 export const PHOTOS_SHOWN = 6;
 export const AWARDS_PER_PAGE = 6;
-/** Seconds shown of a filmed fight or an uploaded video. */
-export const CLIP_S = 6;
+/** Part of a video: `s` seconds, `from` seconds into it. */
+export interface Cut {
+  from: number;
+  s: number;
+}
 
 const MIN = 60_000;
 /** More photo moments than this are put together, so the video doesn't drag on. */
 const MAX_PHOTO_MOMENTS = 40;
+/** Seconds shown of one uploaded video, and of all of them together (many: less of each). */
+const VIDEO_S = { least: 5, most: 20, all: 180 };
+/** The same for filmed fights. */
+const FILM_S = { least: 12, most: 28, all: 240 };
 /** Longer gaps between two fixes: the tribute stands still, then hurries over in the last minute. */
 const GAP_MS = 5 * MIN;
 
@@ -172,6 +214,27 @@ export function groupPhotos(photos: ReplayPhoto[]): ReplayPhoto[][] {
   }
 }
 
+/**
+ * What to show of a filmed fight in at most `maxS` seconds: all of it if it fits, else mostly how it
+ * began and how it ended, with a glimpse of the middle.
+ */
+export function fightCuts(filmS: number, maxS: number): Cut[] {
+  if (filmS <= 0) return [];
+  if (filmS <= maxS) return [{ from: 0, s: filmS }];
+  const start = maxS * 0.4;
+  const middle = maxS * 0.15;
+  const end = maxS * 0.45;
+  return [
+    { from: 0, s: start },
+    { from: (start + filmS - end - middle) / 2, s: middle },
+    { from: filmS - end, s: end },
+  ];
+}
+
+/** Seconds each of `n` videos may take. */
+const share = (n: number, { least, most, all }: typeof VIDEO_S) =>
+  Math.min(most, Math.max(least, all / Math.max(1, n)));
+
 /** "45 minutes later", "2 hours later". */
 function later(ms: number): string {
   const min = Math.round(ms / MIN);
@@ -189,8 +252,16 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
     const zone = replayZone(input, t);
     return { center: zone.center, radiusM: zone.radiusM * 1.15 };
   };
-  const viewOf = (spot: LatLng | null, t: number): View =>
-    spot ? { center: spot, radiusM: Math.min(CLOSE_VIEW_M, overview(t).radiusM) } : overview(t);
+  const viewOf = (spot: LatLng | null, t: number, radiusM = 0): View => {
+    if (!spot) return overview(t);
+    // Something big or far apart may need more than the zone as it is now, never more than the arena.
+    if (radiusM > CLOSE_VIEW_M)
+      return { center: spot, radiusM: Math.min(radiusM, input.startZone.radiusM * 1.15) };
+    return { center: spot, radiusM: Math.min(CLOSE_VIEW_M, overview(t).radiusM) };
+  };
+  const videos = input.photos.filter((p) => p.video && p.videoS > 0);
+  const videoMaxS = share(videos.length, VIDEO_S);
+  const filmMaxS = share(input.fights.filter((f) => f.filmS > 0).length, FILM_S);
 
   /** Everything the film stops for. `rank` orders things that happened at the same moment. */
   const beats: { at: number; rank: number; scenes: Scene[] }[] = [];
@@ -225,7 +296,12 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
     ...input.fights.map((fight) => ({ at: inGame(fight.endedAt), fight })),
     ...input.notes.map((note) => ({ at: inGame(note.at), note })),
     ...input.fallen.map((fallen) => ({ at: inGame(fallen.at), fallen })),
-    ...groupPhotos(input.photos).map((photos) => ({ at: inGame(photos[0]!.at), photos })),
+    ...groupPhotos(input.photos.filter((p) => !p.video)).map((photos) => ({
+      at: inGame(photos[0]!.at),
+      photos,
+    })),
+    // Videos play one at a time: they're heard, too.
+    ...videos.map((p) => ({ at: inGame(p.at), photos: [p] })),
   ].sort((a, b) => a.at - b.at);
 
   /** The small news being collected into one moment. */
@@ -245,24 +321,33 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
         durationS: 2.4,
         at,
         notes,
+        effect: null,
         view: viewOf(m.note.spot, at),
       };
       small = { at, notes, scene };
       beats.push({ at, rank: 1, scenes: [scene] });
     } else if ('note' in m) {
-      const { icon, text, spot } = m.note;
+      const { icon, text, spot, radiusM, effect = null } = m.note;
       const died = tributes.some((t) => t.diedAt !== null && Math.abs(t.diedAt - m.note.at) < 1);
       beats.push({
         at,
         rank: 1,
         scenes: [
-          { kind: 'notes', durationS: 3, at, notes: [{ icon, text }], view: viewOf(spot, at) },
+          {
+            kind: 'notes',
+            durationS: effect ? 4.5 : 3,
+            at,
+            notes: [{ icon, text }],
+            effect,
+            view: viewOf(spot, at, radiusM),
+          },
           ...(died ? finalFew(at) : []),
         ],
       });
     } else if ('fight' in m) {
       const { fight } = m;
-      const clipS = fight.filmed ? CLIP_S : 0;
+      const cuts = fightCuts(fight.filmS, filmMaxS);
+      const clipS = cuts.reduce((sum, c) => sum + c.s, 0);
       const logS = Math.min(9, Math.max(1.5, fight.log.length * 0.75));
       const first = fight.outcome === 'killed' && !blood;
       if (first) blood = true;
@@ -283,7 +368,16 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
                 },
               ]
             : []),
-          { kind: 'fight', durationS: 1.5 + clipS + logS + 3, at, id: fight.id, clipS, logS, view },
+          {
+            kind: 'fight',
+            durationS: 1.5 + clipS + logS + 3,
+            at,
+            id: fight.id,
+            cuts,
+            clipS,
+            logS,
+            view,
+          },
           ...(fight.outcome === 'killed' ? finalFew(at) : []),
         ],
       });
@@ -307,7 +401,7 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
     } else {
       const { photos } = m;
       const ids = photos.slice(0, PHOTOS_SHOWN).map((p) => p.id);
-      const video = photos.slice(0, PHOTOS_SHOWN).some((p) => p.video);
+      const clipS = Math.min(videoMaxS, photos[0]!.videoS);
       const same = photos.every((p) => p.where === photos[0]!.where);
       beats.push({
         at,
@@ -315,11 +409,12 @@ export function buildStoryboard(input: ReplayInput): Scene[] {
         scenes: [
           {
             kind: 'photos',
-            durationS: Math.max(video ? CLIP_S : 0, 2.4 + 0.7 * ids.length),
+            durationS: clipS > 0 ? Math.max(2, clipS) : 2.4 + 0.7 * ids.length,
             at,
             ids,
             more: photos.length - ids.length,
             where: same ? photos[0]!.where : null,
+            clipS,
             view: viewOf(photos[0]!.spot, at),
           },
         ],

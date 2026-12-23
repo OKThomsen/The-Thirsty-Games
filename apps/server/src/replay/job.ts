@@ -22,7 +22,7 @@ interface Context {
 }
 
 /** A video that takes longer than this is stuck. */
-const TIMEOUT_MS = 60 * 60_000;
+const TIMEOUT_MS = 3 * 60 * 60_000;
 const SAVE_EVERY_MS = 1500;
 
 /** The videos being rendered, by game: stopped when the gamemaster cancels. */

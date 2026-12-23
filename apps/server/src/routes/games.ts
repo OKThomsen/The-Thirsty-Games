@@ -1189,6 +1189,7 @@ export const gameRoutes: FastifyPluginAsync<{
       const game = await runningGame(gameId, reply);
       if (!game) return;
       const { position, count, delayMin } = request.body;
+      const landsAt = new Date(Date.now() + delayMin * 60_000);
       const district = districtAt(game.startZone ?? game.zone, game.districts, position);
       const near = district ? null : await nearestBar(gameId, { center: position, radiusM: 0 });
       const [drop] = await db
@@ -1201,10 +1202,17 @@ export const gameRoutes: FastifyPluginAsync<{
           lng: position.lng,
           radiusM: AIRDROP_RADIUS_M,
           stock: rollItems(count, Math.random, lootWeightsFor(game.loot, 'poi')),
-          landsAt: new Date(Date.now() + delayMin * 60_000),
+          landsAt,
           landed: false,
         })
         .returning({ id: gameHotspots.id });
+      await recordMoment(db, gameId, {
+        kind: 'airdrop_warning',
+        id: drop!.id,
+        lat: position.lat,
+        lng: position.lng,
+        landsAt: landsAt.toISOString(),
+      });
       const where = district ? ` in ${district}` : near ? ` near ${near}` : '';
       await db.insert(gameEvents).values({
         gameId,
@@ -1276,7 +1284,7 @@ export const gameRoutes: FastifyPluginAsync<{
       for (const h of await hazardsOf(db, request.params.id)) {
         if (h.district === null || names.includes(h.district)) continue;
         await db.delete(gameHazards).where(eq(gameHazards.id, h.id));
-        if (h.started) await recordMoment(db, request.params.id, { kind: 'hazard_end', id: h.id });
+        await recordMoment(db, request.params.id, { kind: 'hazard_end', id: h.id });
         await db.insert(gameEvents).values({
           gameId: request.params.id,
           kind: 'hazard',
@@ -1419,6 +1427,13 @@ export const gameRoutes: FastifyPluginAsync<{
       if (delayMin === 0) {
         await startGrace(db, gameId, hazard!.id);
         await recordMoment(db, gameId, hazardMoment(hazard!));
+      } else {
+        const landsAt = startsAt.toISOString();
+        await recordMoment(db, gameId, {
+          ...hazardMoment(hazard!),
+          kind: 'hazard_warning',
+          landsAt,
+        });
       }
       const near = area && (await nearestBar(gameId, area));
       const hurts = `${damage} HP every ${intervalText(intervalS)} inside it${durationMin ? `, for ${minutes(durationMin)}` : ''}`;
@@ -1458,7 +1473,7 @@ export const gameRoutes: FastifyPluginAsync<{
         .where(and(eq(gameHazards.id, request.params.hazardId), eq(gameHazards.gameId, gameId)))
         .returning();
       if (!hazard) return reply.code(404).send({ error: 'not_found' });
-      if (hazard.started) await recordMoment(db, gameId, { kind: 'hazard_end', id: hazard.id });
+      await recordMoment(db, gameId, { kind: 'hazard_end', id: hazard.id });
       await db.insert(gameEvents).values({
         gameId,
         kind: 'hazard',

@@ -13,7 +13,7 @@ export const AIRDROP_CHECK_MS = 3000;
 export async function removeAirdrop(tx: Tx, id: number) {
   await tx.update(gamePhotos).set({ hotspotId: null }).where(eq(gamePhotos.hotspotId, id));
   const [drop] = await tx.delete(gameHotspots).where(eq(gameHotspots.id, id)).returning();
-  if (drop?.landed) await recordMoment(tx, drop.gameId, { kind: 'airdrop_end', id });
+  if (drop) await recordMoment(tx, drop.gameId, { kind: 'airdrop_end', id });
 }
 
 /**

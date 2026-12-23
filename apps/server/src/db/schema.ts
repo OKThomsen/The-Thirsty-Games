@@ -58,10 +58,22 @@ export interface RecapDraft {
 export type Moment =
   | { kind: 'zone'; from: Circle; to: Circle; endsAt: string }
   | { kind: 'hazard'; id: number; name: string; area: Circle | null; district: string | null }
+  /** Announced; `hazard` follows when it takes effect, or `hazard_end` when it's called off. */
+  | {
+      kind: 'hazard_warning';
+      id: number;
+      name: string;
+      area: Circle | null;
+      district: string | null;
+      landsAt: string;
+    }
   | { kind: 'hazard_end'; id: number }
+  | { kind: 'airdrop_warning'; id: number; lat: number; lng: number; landsAt: string }
   | { kind: 'airdrop'; id: number; lat: number; lng: number }
   | { kind: 'airdrop_end'; id: number }
-  | { kind: 'airstrike'; hotspotId: number; lat: number; lng: number; radiusM: number };
+  | { kind: 'airstrike'; hotspotId: number; lat: number; lng: number; radiusM: number }
+  /** A tribute started following another with a tracker. */
+  | { kind: 'track'; tributeId: number; targetId: number };
 
 /** Gamemasters. Created only with the CLI (src/cli/gm.ts); never through the API. */
 export const gamemasters = pgTable('gamemasters', {
