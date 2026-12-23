@@ -196,6 +196,15 @@ const strikeLabel = (text: string) =>
     iconAnchor: [40, -18],
   });
 
+/** "☣ 1:43", under the spot (a district's name is written on it). */
+const hazardLabel = (text: string) =>
+  L.divIcon({
+    className: 'strike-label hazard-label',
+    html: `<span>☣ ${text}</span>`,
+    iconSize: [80, 24],
+    iconAnchor: [40, -10],
+  });
+
 /** Re-renders every second while `active`: for countdowns. */
 export function useNow(active = true) {
   const [now, setNow] = useState(Date.now());
@@ -706,9 +715,11 @@ export function TributeMarker({
 }
 
 const HAZARD_STYLE = { color: '#9b3dff', weight: 2, fillColor: '#9b3dff', fillOpacity: 0.22 };
+/** Announced, not in effect yet. */
+const HAZARD_PENDING_STYLE = { ...HAZARD_STYLE, dashArray: '6 6', fillOpacity: 0.08 };
 const HAZARD_DRAFT_STYLE = { color: '#c58bff', weight: 3, dashArray: '6 6', fillOpacity: 0.15 };
 
-/** Hazards on the map: circles, or whole districts. */
+/** Hazards on the map: circles, or whole districts; dashed with a countdown until they start. */
 export function Hazards({
   hazards,
   area,
@@ -723,13 +734,31 @@ export function Hazards({
   draft?: boolean;
 }) {
   const shapes = useMemo(() => districtShapes(area, districts), [area, districts]);
-  const pathOptions = draft ? HAZARD_DRAFT_STYLE : HAZARD_STYLE;
+  const now = useNow(hazards.some((h) => !h.started));
+  const countdowns = hazards.flatMap((h) => {
+    const at = h.area?.center ?? districts?.names.find((n) => n.name === h.district)?.at;
+    return h.started || !at ? [] : [{ id: h.id, at, left: Date.parse(h.startsAt) - now }];
+  });
   return (
     <>
+      {countdowns.map((c) => (
+        <Marker
+          key={`countdown-${c.id}`}
+          position={c.at}
+          icon={hazardLabel(clock(c.left))}
+          interactive={false}
+        />
+      ))}
       {hazards.map((h) => {
+        const pathOptions = draft
+          ? HAZARD_DRAFT_STYLE
+          : h.started
+            ? HAZARD_STYLE
+            : HAZARD_PENDING_STYLE;
         const tooltip = !draft && (
           <Tooltip sticky>
             ☣ {h.name} · {h.damage} HP every {intervalText(h.intervalS)}
+            {!h.started && ', not in effect yet'}
           </Tooltip>
         );
         if (h.area) {

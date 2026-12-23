@@ -1,0 +1,2 @@
+ALTER TABLE "game_hazards" ADD COLUMN "starts_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+ALTER TABLE "game_hazards" ADD COLUMN "started" boolean DEFAULT true NOT NULL;

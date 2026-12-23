@@ -129,6 +129,8 @@ describe('penalties', () => {
     district: null,
     damage: 2,
     intervalS: 180,
+    startsAt: now.toISOString(),
+    started: true,
   };
 
   it('hurts tributes outside the zone, once per interval', () => {
@@ -153,6 +155,10 @@ describe('penalties', () => {
     // A grace period isn't a hit.
     const grace = { zone: after(-ZONE_INTERVAL_S).toISOString() };
     expect(duePenalties(outside, zone, [], grace, now)[0]?.first).toBe(true);
+  });
+
+  it('leaves tributes alone until a hazard has started', () => {
+    expect(duePenalties(inside, zone, [{ ...fog, started: false }], {}, now)).toEqual([]);
   });
 
   it('hurts everyone in a district a hazard fills, and nobody else', () => {

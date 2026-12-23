@@ -2023,6 +2023,11 @@ table.stats tr.survivor td {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.hazard-label span {
+  background: #2a1340;
+  border-color: #9b3dff;
+  color: #dcc2ff;
+}
 .radio-call {
   border-color: #ff3b30;
   display: flex;

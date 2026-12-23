@@ -21,7 +21,14 @@ export interface Hazard {
   damage: number;
   /** Seconds between hits for a tribute who stays inside: whole steps of HAZARD_INTERVAL_S. */
   intervalS: number;
+  /** When it takes effect; until `started` it's a warning on the map and hurts nobody. */
+  startsAt: string;
+  started: boolean;
 }
+
+/** Minutes of warning before a new hazard takes effect, unless the gamemaster changes it. */
+export const HAZARD_DELAY_MIN = 2;
+export const MAX_HAZARD_DELAY_MIN = 60;
 
 /** What a new hazard does unless the gamemaster changes it: the same as being outside the zone. */
 export const HAZARD_DAMAGE = 1;
@@ -102,6 +109,7 @@ export function duePenalties(
     });
   }
   for (const hazard of hazards) {
+    if (!hazard.started) continue;
     const key = hazardKey(hazard.id);
     const intervalMs = hazard.intervalS * 1000;
     if (insideHazard(hazard, position, district) && due(key, intervalMs)) {

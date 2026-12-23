@@ -198,7 +198,10 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         ? 'Something went wrong.'
         : null;
   const placeName = (id: number) => game?.hotspots.find((h) => h.id === id)?.name ?? 'the bar';
-  const strikeNow = useNow((data?.airstrikes?.length ?? 0) > 0);
+  // Ticks while there's a countdown to an airstrike or a hazard.
+  const tick = useNow(
+    (data?.airstrikes?.length ?? 0) > 0 || (game?.hazards.some((h) => !h.started) ?? false),
+  );
   const track = useMutation({
     mutationFn: (tributeId: number) => api('/me/track', { method: 'POST', body: { tributeId } }),
     onSuccess: async () => {
@@ -368,6 +371,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const inHazards = me.position
     ? game.hazards.filter((h) => insideHazard(h, me.position!, district))
     : [];
+  const comingHazards = game.hazards.filter((h) => !h.started);
   const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
   const atBar =
     running && me.position && fresh
@@ -520,19 +524,28 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             <p className="warning hazard">⭕ You are outside the next zone. Start moving!</p>
           )}
           {playing &&
-            inHazards.map((h) => (
-              <p key={h.id} className="warning hazard">
-                ☣ You are in the {h.name}: −{h.damage} HP every {intervalText(h.intervalS)}. Get
-                out!
+            comingHazards.map((h) => (
+              <p key={h.id} className={`warning ${inHazards.includes(h) ? '' : 'hazard'}`}>
+                ☣ {h.name} {h.district === null ? 'strikes' : `fills ${h.district}`} in{' '}
+                {clock(Date.parse(h.startsAt) - tick)}
+                {inHazards.includes(h) ? '. You are there – get out!' : '.'}
               </p>
             ))}
+          {playing &&
+            inHazards
+              .filter((h) => h.started)
+              .map((h) => (
+                <p key={h.id} className="warning hazard">
+                  ☣ You are in the {h.name}: −{h.damage} HP every {intervalText(h.intervalS)}. Get
+                  out!
+                </p>
+              ))}
           {(data.airstrikes ?? []).map((s) => {
             const place = game.hotspots.find((h) => h.id === s.hotspotId);
             const here = atBar?.id === s.hotspotId;
             return (
               <p key={s.hotspotId} className={`warning ${here ? '' : 'hazard'}`}>
-                ✈ Airstrike on {place?.name ?? 'a place'} in{' '}
-                {clock(Date.parse(s.landsAt) - strikeNow)}
+                ✈ Airstrike on {place?.name ?? 'a place'} in {clock(Date.parse(s.landsAt) - tick)}
                 {here ? '. You are there – get out!' : '.'}
               </p>
             );

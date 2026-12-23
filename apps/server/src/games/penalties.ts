@@ -8,10 +8,10 @@ import {
   ZONE_INTERVAL_S,
   type Death,
 } from '@thirsty/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lte, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
-import { gameEvents, games, tributes } from '../db/schema.js';
+import { gameEvents, gameHazards, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
 import { releaseExpiredSpoils } from './battles.js';
 import { districtOf, hazardsOf } from './state.js';
@@ -31,6 +31,7 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
   for (const found of running) {
     const game = await advanceZone(db, hub, found, now);
     const zone = zoneAt(game.zone, game.zoneShrink, now.getTime());
+    await startDueHazards(db, hub, game.id, now);
     const hazards = await hazardsOf(db, game.id);
     const needDistricts = hazards.some((h) => h.district !== null);
     const alive = await db
@@ -108,6 +109,30 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
       .catch((error: unknown) => log.error(error, 'Releasing loot failed'));
   }, PENALTY_CHECK_MS);
   return () => clearInterval(timer);
+}
+
+/** Hazards whose warning time is up take effect: everyone hears of it, and they start to hurt. */
+async function startDueHazards(db: Database, hub: LiveHub, gameId: number, now: Date) {
+  const due = await db
+    .update(gameHazards)
+    .set({ started: true })
+    .where(
+      and(
+        eq(gameHazards.gameId, gameId),
+        eq(gameHazards.started, false),
+        lte(gameHazards.startsAt, now),
+      ),
+    )
+    .returning();
+  if (due.length === 0) return;
+  await db.insert(gameEvents).values(
+    due.map((h) => ({
+      gameId,
+      kind: 'hazard' as const,
+      message: `☣ ${h.name} has ${h.district === null ? 'arrived' : `filled ${h.district}`}! It costs ${h.damage} HP every ${intervalText(h.intervalS)} inside it.`,
+    })),
+  );
+  hub.gameChanged(gameId);
 }
 
 /**

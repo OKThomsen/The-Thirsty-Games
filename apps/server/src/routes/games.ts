@@ -5,6 +5,7 @@ import {
   districtNames,
   HAZARD_INTERVAL_S,
   intervalText,
+  MAX_HAZARD_DELAY_MIN,
   distanceM,
   giveItem,
   rollItems,
@@ -1237,12 +1238,20 @@ export const gameRoutes: FastifyPluginAsync<{
   );
 
   /**
-   * Places a hazard: a circle (`area`) or a whole `district`, exactly one of them. Tributes inside
-   * get one interval to escape before it first hurts.
+   * Places a hazard: a circle (`area`) or a whole `district`, exactly one of them. It takes
+   * effect after `delayMin`: until then everyone sees where and when. With no warning, tributes
+   * inside get one interval to escape before it first hurts.
    */
   app.post<{
     Params: { id: number };
-    Body: { name: string; area?: Circle; district?: string; damage: number; intervalS: number };
+    Body: {
+      name: string;
+      area?: Circle;
+      district?: string;
+      damage: number;
+      intervalS: number;
+      delayMin: number;
+    };
   }>(
     '/games/:id/hazards',
     {
@@ -1250,7 +1259,7 @@ export const gameRoutes: FastifyPluginAsync<{
         params: idParams,
         body: {
           type: 'object',
-          required: ['name', 'damage', 'intervalS'],
+          required: ['name', 'damage', 'intervalS', 'delayMin'],
           additionalProperties: false,
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 60 },
@@ -1264,6 +1273,7 @@ export const gameRoutes: FastifyPluginAsync<{
               maximum: 3600,
               multipleOf: HAZARD_INTERVAL_S,
             },
+            delayMin: { type: 'integer', minimum: 0, maximum: MAX_HAZARD_DELAY_MIN },
           },
         },
       },
@@ -1272,7 +1282,7 @@ export const gameRoutes: FastifyPluginAsync<{
       const gameId = request.params.id;
       const game = await runningGame(gameId, reply);
       if (!game) return;
-      const { name, area = null, district = null, damage, intervalS } = request.body;
+      const { name, area = null, district = null, damage, intervalS, delayMin } = request.body;
       if ((area === null) === (district === null))
         return reply.code(400).send({ error: 'bad_request' });
       if (
@@ -1282,15 +1292,29 @@ export const gameRoutes: FastifyPluginAsync<{
         return reply.code(404).send({ error: 'no_district' });
       const [hazard] = await db
         .insert(gameHazards)
-        .values({ gameId, name: name.trim(), area, district, damage, intervalS })
+        .values({
+          gameId,
+          name: name.trim(),
+          area,
+          district,
+          damage,
+          intervalS,
+          startsAt: new Date(Date.now() + delayMin * 60_000),
+          started: delayMin === 0,
+        })
         .returning();
-      await startGrace(db, gameId, hazard!.id);
+      if (delayMin === 0) await startGrace(db, gameId, hazard!.id);
       const near = area && (await nearestBar(gameId, area));
-      const where = district !== null ? ` fills all of ${district}` : near ? ` near ${near}` : '';
+      const hurts = `${damage} HP every ${intervalText(intervalS)} inside it`;
+      const where = near ? ` near ${near}` : '';
+      const message =
+        delayMin === 0
+          ? `☣ ${hazard!.name}${district !== null ? ` fills all of ${district}` : where}! It costs ${hurts}.`
+          : `☣ ${hazard!.name} will ${district !== null ? `fill all of ${district}` : `strike${where}`} in ${minutes(delayMin)}! It will cost ${hurts}. Get out in time.`;
       await db.insert(gameEvents).values({
         gameId,
         kind: 'hazard',
-        message: `☣ ${hazard!.name}${where}! It costs ${damage} HP every ${intervalText(intervalS)} inside it.`,
+        message,
       });
       hub.gameChanged(gameId);
       return reply.code(201).send({ id: hazard!.id });
@@ -1318,9 +1342,13 @@ export const gameRoutes: FastifyPluginAsync<{
         .where(and(eq(gameHazards.id, request.params.hazardId), eq(gameHazards.gameId, gameId)))
         .returning();
       if (!hazard) return reply.code(404).send({ error: 'not_found' });
-      await db
-        .insert(gameEvents)
-        .values({ gameId, kind: 'hazard', message: `The ${hazard.name} has cleared.` });
+      await db.insert(gameEvents).values({
+        gameId,
+        kind: 'hazard',
+        message: hazard.started
+          ? `The ${hazard.name} has cleared.`
+          : `The Gamemakers called off the ${hazard.name}.`,
+      });
       hub.gameChanged(gameId);
       return reply.code(204).send();
     },

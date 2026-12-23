@@ -276,6 +276,10 @@ export const gameHazards = pgTable(
     district: text('district'),
     damage: integer('damage').notNull(),
     intervalS: integer('interval_s').notNull(),
+    /** When it takes effect: until then everyone only sees the warning. */
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Whether it has taken effect (and everyone was told). */
+    started: boolean('started').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_hazards_game').on(t.gameId)],

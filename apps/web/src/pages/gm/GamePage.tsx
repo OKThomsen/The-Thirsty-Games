@@ -529,6 +529,8 @@ export function GamePage() {
                 name: hazard.name,
                 damage: hazard.damage,
                 intervalS: hazard.intervalS,
+                startsAt: '',
+                started: true,
                 area: hazard.target === 'circle' ? hazard.area : null,
                 district: hazard.target === 'district' ? hazard.district : null,
               },

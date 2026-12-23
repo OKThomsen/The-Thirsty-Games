@@ -39,13 +39,15 @@ export async function hazardsOf(db: Database, gameId: number): Promise<Hazard[]>
     .from(gameHazards)
     .where(eq(gameHazards.gameId, gameId))
     .orderBy(asc(gameHazards.id));
-  return rows.map(({ id, name, area, district, damage, intervalS }) => ({
+  return rows.map(({ id, name, area, district, damage, intervalS, startsAt, started }) => ({
     id,
     name,
     area,
     district,
     damage,
     intervalS,
+    startsAt: startsAt.toISOString(),
+    started,
   }));
 }
 

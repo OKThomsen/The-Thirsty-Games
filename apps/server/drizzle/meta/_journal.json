@@ -148,6 +148,13 @@
       "when": 1798052200947,
       "tag": "0020_hazard_minutes_gone",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798052642348,
+      "tag": "0021_hazard_warning",
+      "breakpoints": true
     }
   ]
 }

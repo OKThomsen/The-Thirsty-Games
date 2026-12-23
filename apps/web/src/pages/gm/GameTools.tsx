@@ -2,13 +2,16 @@ import {
   DEFAULT_WEAPON,
   districtNames,
   HAZARD_DAMAGE,
+  HAZARD_DELAY_MIN,
   HAZARD_INTERVAL_S,
   intervalText,
+  MAX_HAZARD_DELAY_MIN,
   ITEMS,
   type Circle as ZoneCircle,
   type LootChances,
 } from '@thirsty/core';
 import { useState } from 'react';
+import { clock, useNow } from '../../components/GameMap';
 import { LootChancesPanel } from '../../components/LootChancesPanel';
 import type { GameState } from '../../types';
 
@@ -149,6 +152,8 @@ export interface HazardDraft {
   district: string | null;
   damage: number;
   intervalS: number;
+  /** Minutes of warning before it takes effect. */
+  delayMin: number;
 }
 
 /** Place a hazard by clicking the map: around a spot or a bar, or over a whole district. */
@@ -172,11 +177,18 @@ export function HazardTool({
       area: { center: state.zone.center, radiusM: 80 },
       damage: HAZARD_DAMAGE,
       intervalS: HAZARD_INTERVAL_S,
+      delayMin: HAZARD_DELAY_MIN,
     });
   const stepOk =
     draft !== null &&
     draft.intervalS >= HAZARD_INTERVAL_S &&
     draft.intervalS % HAZARD_INTERVAL_S === 0;
+  const delayOk =
+    draft !== null &&
+    Number.isInteger(draft.delayMin) &&
+    draft.delayMin >= 0 &&
+    draft.delayMin <= MAX_HAZARD_DELAY_MIN;
+  const now = useNow(state.hazards.some((h) => !h.started));
   return (
     <details className="tool">
       <summary>☣ Hazards ({state.hazards.length})</summary>
@@ -188,13 +200,14 @@ export function HazardTool({
               <span className="muted small">
                 · {h.damage} HP every {intervalText(h.intervalS)} ·{' '}
                 {h.area ? `${Math.round(h.area.radiusM)} m` : `all of ${h.district}`}
+                {!h.started && <strong> · starts in {clock(Date.parse(h.startsAt) - now)}</strong>}
               </span>
             </span>
             <button
               className="ghost small"
               onClick={() => act({ path: `/hazards/${h.id}`, method: 'DELETE' })}
             >
-              Clear
+              {h.started ? 'Clear' : 'Call off'}
             </button>
           </li>
         ))}
@@ -297,6 +310,16 @@ export function HazardTool({
               />
             </label>
             <label>
+              Warning (min)
+              <input
+                type="number"
+                min={0}
+                max={MAX_HAZARD_DELAY_MIN}
+                value={draft.delayMin}
+                onChange={(e) => setDraft({ ...draft, delayMin: Number(e.target.value) })}
+              />
+            </label>
+            <label>
               Every (seconds)
               <input
                 type="number"
@@ -309,7 +332,9 @@ export function HazardTool({
             </label>
           </div>
           <p className="muted small">
-            Tributes inside get {draft.intervalS} seconds to escape before the first hit.
+            {draft.delayMin > 0
+              ? 'Everyone sees where it comes and a countdown. It hurts from the moment the time is up.'
+              : `It takes effect at once: tributes inside get ${draft.intervalS} seconds to escape before the first hit.`}
             {!stepOk && ` The time must be in steps of ${HAZARD_INTERVAL_S} seconds.`}
           </p>
           <div className="row">
@@ -318,6 +343,7 @@ export function HazardTool({
               disabled={
                 !draft.name.trim() ||
                 !stepOk ||
+                !delayOk ||
                 (draft.target === 'district' && draft.district === null)
               }
               onClick={() =>
@@ -328,6 +354,7 @@ export function HazardTool({
                       name: draft.name,
                       damage: draft.damage,
                       intervalS: draft.intervalS,
+                      delayMin: draft.delayMin,
                       ...(draft.target === 'district'
                         ? { district: draft.district }
                         : { area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) } }),
