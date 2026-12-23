@@ -1,5 +1,5 @@
 import { and, eq, gt, lte } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { Database } from '../db/client.js';
 import { gamemasters, gmSessions, users, userSessions } from '../db/schema.js';
 
@@ -12,6 +12,12 @@ export function hashToken(token: string): string {
 }
 
 export const newToken = () => randomBytes(32).toString('base64url');
+
+/** Letters and digits that can't be mistaken for each other. */
+const KEY_CHARACTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** A key for OwnTracks: 20 characters (99 bits), short enough to type into a phone. */
+export const newTrackingKey = () =>
+  Array.from({ length: 20 }, () => KEY_CHARACTERS[randomInt(KEY_CHARACTERS.length)]).join('');
 
 export interface SessionGamemaster {
   id: number;

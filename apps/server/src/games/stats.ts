@@ -38,8 +38,9 @@ export async function trackMovement(
   db: Db,
   tribute: Tribute,
   spot: LatLng & { accuracyM: number | null },
+  at = new Date(),
 ) {
-  await recordPosition(db, tribute, spot);
+  await recordPosition(db, tribute, spot, at);
   const stats: TributeStats = tribute.stats;
   const change: TributeStats = {};
   const accurate = spot.accuracyM === null || spot.accuracyM <= WALK_MAX_ACCURACY_M;
@@ -83,7 +84,7 @@ export async function trackMovement(
         ? { stats: sql`${tributes.stats} || ${JSON.stringify(change)}::jsonb` }
         : {}),
       ...(moved
-        ? { atPlace: place ? { hotspotId: place.id, since: new Date().toISOString() } : null }
+        ? { atPlace: place ? { hotspotId: place.id, since: at.toISOString() } : null }
         : {}),
     })
     .where(eq(tributes.id, tribute.id));

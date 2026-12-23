@@ -23,7 +23,7 @@ export interface TributePosition {
   lng: number;
   accuracyM: number | null;
   battery: number | null;
-  source: 'browser' | 'owntracks';
+  source: 'browser' | 'owntracks' | 'test';
   seenAt: string;
 }
 
@@ -77,6 +77,7 @@ export async function gameState(db: Database, gameId: number) {
       name: users.displayName,
       username: users.username,
       avatar: users.avatar,
+      trackingTokenHash: users.trackingTokenHash,
     })
     .from(tributes)
     .innerJoin(users, eq(users.id, tributes.userId))
@@ -113,7 +114,7 @@ export async function gameState(db: Database, gameId: number) {
     finishedAt: game.finishedAt,
     hotspots: hotspots.map(({ gameId: _, ...h }) => h),
     hazards: await hazardsOf(db, gameId),
-    tributes: rows.map(({ tribute: t, name, username, avatar }) => ({
+    tributes: rows.map(({ tribute: t, name, username, avatar, trackingTokenHash }) => ({
       id: t.id,
       userId: t.userId,
       name,
@@ -128,7 +129,7 @@ export async function gameState(db: Database, gameId: number) {
       pendingItem: t.pendingItem,
       trackerTargetId: t.trackerTargetId,
       primaryWeapon: startingWeapon(t.items, t.primaryWeapon),
-      hasTracking: t.trackingTokenHash !== null,
+      hasTracking: trackingTokenHash !== null,
       position: positionOf(t),
     })),
     latestFallen: await latestFallen(db, gameId),

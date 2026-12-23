@@ -106,6 +106,10 @@ export const users = pgTable(
     status: text('status', { enum: ['pending', 'active'] })
       .notNull()
       .default('pending'),
+    /** SHA-256 of the key their OwnTracks app sends. Null until they set it up. */
+    trackingTokenHash: text('tracking_token_hash').unique(),
+    /** When their OwnTracks app last sent something. */
+    trackedAt: timestamp('tracked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('users_username_lower').on(sql`lower(${t.username})`)],
@@ -233,13 +237,11 @@ export const tributes = pgTable(
     deathAnnouncedAt: timestamp('death_announced_at', { withTimezone: true }),
     /** Item keys from the core catalogue (weapons and supplies). */
     items: jsonb('items').$type<string[]>().notNull().default([]),
-    /** SHA-256 of the OwnTracks token. Null until the gamemaster makes one. */
-    trackingTokenHash: text('tracking_token_hash'),
     lastLat: doublePrecision('last_lat'),
     lastLng: doublePrecision('last_lng'),
     lastAccuracyM: doublePrecision('last_accuracy_m'),
     lastBattery: integer('last_battery'),
-    lastSource: text('last_source', { enum: ['browser', 'owntracks'] }),
+    lastSource: text('last_source', { enum: ['browser', 'owntracks', 'test'] }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     /**
      * The tribute this one follows with a tracker. Shown only while they carry a tracker and the

@@ -35,6 +35,8 @@ export const userRoutes: FastifyPluginAsync<{
         avatar: users.avatar,
         status: users.status,
         createdAt: users.createdAt,
+        trackingTokenHash: users.trackingTokenHash,
+        trackedAt: users.trackedAt,
       })
       .from(users)
       .orderBy(asc(users.status), asc(users.displayName));
@@ -44,8 +46,9 @@ export const userRoutes: FastifyPluginAsync<{
       .from(tributes)
       .innerJoin(games, eq(games.id, tributes.gameId))
       .where(and(ne(games.status, 'finished')));
-    return rows.map((u) => ({
+    return rows.map(({ trackingTokenHash, ...u }) => ({
       ...u,
+      hasTracking: trackingTokenHash !== null,
       avatar: avatarUrl(u.id, u.avatar),
       inGame: playing.find((p) => p.userId === u.id)?.game ?? null,
     }));
@@ -105,6 +108,22 @@ export const userRoutes: FastifyPluginAsync<{
     '/users/:id/avatar',
     { schema: { params: idParams } },
     (request, reply) => removeAvatar(db, hub, photosDir, request.params.id, reply),
+  );
+
+  /** Stops a player's OwnTracks key (a lost phone, say): they make a new one themselves. */
+  app.delete<{ Params: { id: number } }>(
+    '/users/:id/tracking',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [row] = await db
+        .update(users)
+        .set({ trackingTokenHash: null, trackedAt: null })
+        .where(eq(users.id, request.params.id))
+        .returning({ id: users.id });
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      hub.gamesChanged();
+      return reply.code(204).send();
+    },
   );
 
   app.delete<{ Params: { id: number } }>(

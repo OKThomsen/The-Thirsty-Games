@@ -9,6 +9,7 @@ import { LiveHub } from './live.js';
 import { arenaRoutes } from './routes/arenas.js';
 import { authRoutes } from './routes/auth.js';
 import { gameRoutes } from './routes/games.js';
+import { ownTracksRoutes } from './routes/owntracks.js';
 import { playerRoutes } from './routes/player.js';
 import { avatarRoutes, battleVideoRoutes, publicRoutes, recapRoutes } from './routes/public.js';
 import { failInterruptedReplays, stopAllReplays } from './replay/job.js';
@@ -50,6 +51,7 @@ export async function buildApp({
   await app.register(arenaRoutes, { prefix: '/api', db });
   await app.register(gameRoutes, { prefix: '/api', db, hub, recapsDir, photosDir });
   await app.register(playerRoutes, { prefix: '/api', db, hub, photosDir });
+  await app.register(ownTracksRoutes, { prefix: '/api', db, hub });
   await app.register(wsRoutes, { prefix: '/api', hub });
   await app.register(publicRoutes, { prefix: '/api', db, recapsDir, photosDir });
   await app.register(battleVideoRoutes, { prefix: '/api', db, photosDir });

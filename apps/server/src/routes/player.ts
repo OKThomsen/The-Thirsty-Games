@@ -17,6 +17,7 @@ import {
 import { and, asc, count, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { requireActiveUser } from '../auth/plugin.js';
+import { hashToken, newTrackingKey } from '../auth/sessions.js';
 import { avatarUrl, removeAvatar, replaceAvatar } from '../avatars.js';
 import type { Database } from '../db/client.js';
 import {
@@ -39,6 +40,7 @@ import {
   queueProcessing,
   RECORDING_TYPES,
 } from '../games/battleVideos.js';
+import { acceptPosition } from '../games/positions.js';
 import { photoNeededAt, photosNeeded } from '../games/photos.js';
 import {
   act,
@@ -58,7 +60,7 @@ import {
   nearCache,
 } from '../games/places.js';
 import { myTrade, proposeTrade, tradeAct, type TradeAction } from '../games/trades.js';
-import { bumpStats, trackMovement } from '../games/stats.js';
+import { bumpStats } from '../games/stats.js';
 import {
   currentTributeOf,
   districtOf,
@@ -69,14 +71,8 @@ import {
 } from '../games/state.js';
 import type { LiveHub } from '../live.js';
 import { recordMoment } from '../games/moments.js';
-import { trackedBy, watchersOf } from '../games/tracker.js';
-import {
-  announcedAirstrikes,
-  plantAt,
-  setOffMine,
-  spottedBy,
-  spycamViewers,
-} from '../games/strikes.js';
+import { trackedBy } from '../games/tracker.js';
+import { announcedAirstrikes, plantAt, setOffMine, spottedBy } from '../games/strikes.js';
 
 const hotspotBody = {
   type: 'object',
@@ -270,8 +266,31 @@ export const playerRoutes: FastifyPluginAsync<{
     };
   });
 
+  /** Whether the player's OwnTracks app is set up, and when it last sent something. */
+  app.get('/me/tracking', async (request) => {
+    const [row] = await db
+      .select({ hash: users.trackingTokenHash, at: users.trackedAt })
+      .from(users)
+      .where(eq(users.id, request.user!.id));
+    return { setUp: (row?.hash ?? null) !== null, lastAt: row?.at ?? null };
+  });
+
+  /**
+   * A new key for the player's OwnTracks app; the old one stops working. Only its hash is stored:
+   * this is the one time it can be seen.
+   */
+  app.post('/me/tracking', async (request) => {
+    const key = newTrackingKey();
+    await db
+      .update(users)
+      .set({ trackingTokenHash: hashToken(key), trackedAt: null })
+      .where(eq(users.id, request.user!.id));
+    hub.gamesChanged();
+    return { username: request.user!.username, key };
+  });
+
   /** The phone's own GPS while the app is open. */
-  app.post<{ Body: { lat: number; lng: number; accuracyM?: number } }>(
+  app.post<{ Body: { lat: number; lng: number; accuracyM?: number; test?: boolean } }>(
     '/me/position',
     {
       schema: {
@@ -283,6 +302,8 @@ export const playerRoutes: FastifyPluginAsync<{
             lat: { type: 'number', minimum: -90, maximum: 90 },
             lng: { type: 'number', minimum: -180, maximum: 180 },
             accuracyM: { type: 'number', minimum: 0 },
+            // Testing mode: picked on the map.
+            test: { type: 'boolean' },
           },
         },
       },
@@ -290,70 +311,11 @@ export const playerRoutes: FastifyPluginAsync<{
     async (request, reply) => {
       const row = await current(request.user!.id, reply, { alive: false, running: false });
       if (!row) return;
-      const { tribute, game } = row;
-      // The fallen stay where they fell: their phone's positions are ignored.
-      if (!tribute.alive) return reply.code(204).send();
-      const seenAt = new Date();
-      const { lat, lng } = request.body;
-      const accuracyM = request.body.accuracyM ?? null;
-      const before = positionOf(tribute);
-      // Which places they stand at, before and after: their own view of those changes.
-      const places = await db
-        .select({
-          id: gameHotspots.id,
-          lat: gameHotspots.lat,
-          lng: gameHotspots.lng,
-          radiusM: gameHotspots.radiusM,
-          kind: gameHotspots.kind,
-          landed: gameHotspots.landed,
-        })
-        .from(gameHotspots)
-        .where(eq(gameHotspots.gameId, game.id));
-      const whereabouts = (spot: Parameters<typeof atBar>[0] | null) =>
-        places
-          .filter((h) => spot !== null && atBar(spot, h))
-          .map((h) => h.id)
-          .join(',');
-      const placesBefore = whereabouts(freshPosition(tribute));
-      await db
-        .update(tributes)
-        .set({
-          lastLat: lat,
-          lastLng: lng,
-          lastAccuracyM: accuracyM,
-          lastSource: 'browser',
-          lastSeenAt: seenAt,
-        })
-        .where(eq(tributes.id, tribute.id));
-      if (game.status === 'running') {
-        await trackMovement(db, tribute, { lat, lng, accuracyM });
-      }
-      hub.position(
-        {
-          type: 'position',
-          gameId: game.id,
-          tributeId: tribute.id,
-          userId: tribute.userId,
-          lat,
-          lng,
-          accuracyM,
-          battery: tribute.lastBattery,
-          source: 'browser',
-          seenAt: seenAt.toISOString(),
-        },
-        await watchersOf(db, tribute.id),
-      );
-      // Arrived at a place or left one: what they may see of it changed.
-      if (whereabouts({ lat, lng, accuracyM }) !== placesBefore)
-        hub.refresh(game.id, [tribute.userId]);
-      // Spycams that saw them before or see them now: their owners' view changes.
-      hub.refresh(
-        game.id,
-        await spycamViewers(db, game.id, tribute.id, [
-          { lat, lng, accuracyM },
-          ...(before ? [before] : []),
-        ]),
-      );
+      const { lat, lng, accuracyM = null, test = false } = request.body;
+      await acceptPosition(db, hub, row, {
+        ...{ lat, lng, accuracyM, at: new Date() },
+        source: test && row.game.testMode ? 'test' : 'browser',
+      });
       return reply.code(204).send();
     },
   );

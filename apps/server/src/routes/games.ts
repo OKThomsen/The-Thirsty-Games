@@ -51,14 +51,14 @@ import { removeAirdrop } from '../games/airdrops.js';
 import { act } from '../games/battles.js';
 import { hazardMoment, recordMoment, recordStart } from '../games/moments.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
-import { hazardsOf, gameState, liveGameId, positionOf } from '../games/state.js';
-import { trackMovement } from '../games/stats.js';
+import { hazardsOf, gameState, liveGameId } from '../games/state.js';
+import { acceptPosition } from '../games/positions.js';
 import { lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
 import { stopReplay } from '../replay/job.js';
-import { landAirstrike, spycamViewers } from '../games/strikes.js';
-import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
+import { landAirstrike } from '../games/strikes.js';
+import { loseTrackedFallen } from '../games/tracker.js';
 import { circleSchema, idParams, latLngSchema, lootChancesSchema } from './schemas.js';
 
 const tributeParams = {
@@ -1047,51 +1047,17 @@ export const gameRoutes: FastifyPluginAsync<{
     async (request, reply) => {
       const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
       if (!game?.testMode) return reply.code(409).send({ error: 'not_test_mode' });
-      const { lat, lng } = request.body;
-      const seenAt = new Date();
-      const [old] = await db
+      const [tribute] = await db
         .select()
         .from(tributes)
         .where(
           and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)),
         );
-      const before = old ? positionOf(old) : null;
-      const [t] = await db
-        .update(tributes)
-        .set({
-          lastLat: lat,
-          lastLng: lng,
-          lastAccuracyM: 5,
-          lastSource: 'browser',
-          lastSeenAt: seenAt,
-        })
-        .where(
-          and(eq(tributes.id, request.params.tributeId), eq(tributes.gameId, request.params.id)),
-        )
-        .returning();
-      if (!t) return reply.code(404).send({ error: 'not_found' });
+      if (!tribute) return reply.code(404).send({ error: 'not_found' });
       // Counts as arriving at (or leaving) a bar, like a real position.
-      if (game.status === 'running' && t.alive)
-        await trackMovement(db, t, { lat, lng, accuracyM: 5 });
-      hub.position(
-        {
-          type: 'position',
-          gameId: t.gameId,
-          tributeId: t.id,
-          userId: t.userId,
-          lat,
-          lng,
-          accuracyM: 5,
-          battery: t.lastBattery,
-          source: 'browser',
-          seenAt: seenAt.toISOString(),
-        },
-        await watchersOf(db, t.id),
-      );
-      hub.refresh(
-        t.gameId,
-        await spycamViewers(db, t.gameId, t.id, [{ lat, lng }, ...(before ? [before] : [])]),
-      );
+      const { lat, lng } = request.body;
+      const fix = { lat, lng, accuracyM: 5, source: 'test' as const, at: new Date() };
+      await acceptPosition(db, hub, { tribute, game }, fix);
       return reply.code(204).send();
     },
   );

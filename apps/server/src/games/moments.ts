@@ -1,5 +1,5 @@
 import { distanceM, type Circle, type LatLng } from '@thirsty/core';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, lte } from 'drizzle-orm';
 import { gameMoments, tributePositions, tributes, type Moment } from '../db/schema.js';
 import type { Db } from './places.js';
 
@@ -21,8 +21,9 @@ export async function recordPosition(
   const [last] = await db
     .select()
     .from(tributePositions)
-    .where(eq(tributePositions.tributeId, tribute.id))
-    .orderBy(desc(tributePositions.id))
+    // Phones send some late: the one before it in time counts.
+    .where(and(eq(tributePositions.tributeId, tribute.id), lte(tributePositions.at, at)))
+    .orderBy(desc(tributePositions.at))
     .limit(1);
   if (
     last &&

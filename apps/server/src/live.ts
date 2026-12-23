@@ -16,7 +16,7 @@ export type LiveMessage =
       lng: number;
       accuracyM: number | null;
       battery: number | null;
-      source: 'browser' | 'owntracks';
+      source: 'browser' | 'owntracks' | 'test';
       seenAt: string;
     };
 
