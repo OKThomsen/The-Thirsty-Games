@@ -15,7 +15,7 @@ export interface Position {
   lng: number;
   accuracyM: number | null;
   battery: number | null;
-  source: 'browser' | 'owntracks';
+  source: 'browser' | 'owntracks' | 'test';
   seenAt: string;
 }
 
@@ -229,6 +229,9 @@ export interface UserAccount {
   createdAt: string;
   /** The unfinished game they're in: a player plays one at a time. */
   inGame: string | null;
+  /** Whether they set up OwnTracks, and when it last sent something. */
+  hasTracking: boolean;
+  trackedAt: string | null;
 }
 
 /** A player's own view of their game. */

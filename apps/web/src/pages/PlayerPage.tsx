@@ -44,6 +44,7 @@ import { BattleScreen, ChallengeCard, type BattleInput } from '../components/Bat
 import { HpBar } from '../components/HpBar';
 import { Inventory } from '../components/Inventory';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
+import { OwnTracksSetup, StillTracking, useTracking } from '../components/OwnTracks';
 import { News } from '../components/News';
 import { Sheet } from '../components/Sheet';
 import { describeItem, errorText, itemIcon, itemName, placeIcon, timeAgo } from '../format';
@@ -54,7 +55,16 @@ const SEND_EVERY_MS = 10_000;
 
 /** What's open over the map; null is just the map. */
 type SheetName =
-  'me' | 'news' | 'inventory' | 'trade' | 'track' | 'radio' | 'fight' | 'ground' | 'camera';
+  | 'me'
+  | 'news'
+  | 'inventory'
+  | 'trade'
+  | 'track'
+  | 'radio'
+  | 'fight'
+  | 'ground'
+  | 'camera'
+  | 'owntracks';
 
 /** How long the result of an action stays over the map. */
 const NOTICE_MS = 7000;
@@ -119,9 +129,10 @@ function useTestLocation(enabled: boolean) {
   useEffect(() => {
     if (!active || !point) return;
     const send = () =>
-      void api('/me/position', { method: 'POST', body: { ...point, accuracyM: 5 } }).catch(
-        () => {},
-      );
+      void api('/me/position', {
+        method: 'POST',
+        body: { ...point, accuracyM: 5, test: true },
+      }).catch(() => {});
     send();
     const timer = setInterval(send, TEST_RESEND_MS);
     return () => clearInterval(timer);
@@ -184,6 +195,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const alive = me?.alive !== false;
   const test = useTestLocation(game?.testMode === true && alive);
   const gps = useSendPosition(game !== null && game.status !== 'finished' && !test.active && alive);
+  const tracking = useTracking();
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const closeSheet = useCallback(() => setSheet(null), []);
   // Goes up with each tap on the player's picture: the map moves to where they are.
@@ -363,6 +375,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             <button onClick={() => logout.mutate()}>Log out</button>
           </div>
         </div>
+        <div className="card">
+          <h2 className="no-margin">📡 Get ready: tracking</h2>
+          <StillTracking />
+          <OwnTracksSetup />
+        </div>
       </main>
     );
   }
@@ -394,7 +411,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const photoWanted = placesHere.some((h) => needsPhoto(h.id));
   const falling = game.hotspots.filter((h) => !h.landed && h.landsAt);
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
-  const gpsTrouble = me.alive && game.status !== 'finished' && !test.active && !gps.ok;
+  const gpsTrouble =
+    me.alive && game.status !== 'finished' && !test.active && !gps.ok && !tracking?.working;
   // What the last action did: on the open sheet, or over the map.
   const feedback = (
     <>
@@ -522,6 +540,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             <p className="notice">
               {game.status === 'setup' ? 'The games have not started yet.' : 'The games are over.'}
             </p>
+          )}
+          {game.status === 'setup' && tracking && !tracking.setUp && (
+            <button className="test-bar" onClick={() => setSheet('owntracks')}>
+              📡 Set up tracking before the games start
+            </button>
           )}
           {gpsTrouble && <p className="notice">📍 {gps.status}</p>}
           {game.testMode && (
@@ -833,6 +856,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         </Sheet>
       )}
 
+      {sheet === 'owntracks' && (
+        <Sheet title="📡 Tracking" onClose={closeSheet}>
+          <OwnTracksSetup />
+        </Sheet>
+      )}
       {sheet === 'me' && (
         <Sheet title={name} onClose={closeSheet}>
           {picture}
@@ -846,6 +874,10 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             {test.active ? 'Test location on (real GPS not sent)' : gps.status}
             {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
           </p>
+          <button onClick={() => setSheet('owntracks')}>
+            📡 Tracking with a locked phone:{' '}
+            {tracking?.working ? '✓ works' : tracking?.setUp ? '⚠ nothing received' : 'set up'}
+          </button>
           <div className="row">
             <Link className="button" to="/games">
               🏆 Past games

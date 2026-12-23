@@ -2360,3 +2360,39 @@ input.district-swatch::-moz-color-swatch {
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 4px;
 }
+
+/* Setting up OwnTracks */
+.steps {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.8rem;
+}
+ul.steps {
+  gap: 0.2rem;
+}
+.steps .row {
+  margin-top: 0.4rem;
+}
+.steps details {
+  margin-top: 0.6rem;
+}
+.steps summary {
+  cursor: pointer;
+}
+.qr {
+  display: block;
+  width: min(100%, 320px);
+}
+.by-hand {
+  margin: 0;
+}
+.by-hand dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.by-hand dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

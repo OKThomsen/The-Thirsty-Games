@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../api';
 import { AvatarPicker } from '../../components/AvatarPicker';
+import { timeAgo } from '../../format';
 import type { UserAccount } from '../../types';
 
 /** A player's picture and name, both changeable by the gamemaster, then the row's own buttons. */
@@ -69,10 +70,47 @@ function PlayerRow({
   );
 }
 
+/** Whether a player's OwnTracks works, and a way to stop its key (a lost phone, say). */
+function TrackingState({ user, onChanged }: { user: UserAccount; onChanged: () => unknown }) {
+  const [asking, setAsking] = useState(false);
+  const stop = useMutation({
+    mutationFn: () => api(`/users/${user.id}/tracking`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      await onChanged();
+      setAsking(false);
+    },
+  });
+  if (!user.hasTracking) return <span className="muted small">OwnTracks not set up</span>;
+  if (asking)
+    return (
+      <>
+        <span className="small">They must set it up again.</span>
+        <button className="danger small" disabled={stop.isPending} onClick={() => stop.mutate()}>
+          Reset
+        </button>
+        <button className="small" onClick={() => setAsking(false)}>
+          Cancel
+        </button>
+      </>
+    );
+  return (
+    <span className="small">
+      📡 {user.trackedAt ? timeAgo(user.trackedAt) : 'nothing yet'}{' '}
+      <button className="ghost small" onClick={() => setAsking(true)}>
+        Reset tracking
+      </button>
+    </span>
+  );
+}
+
 /** Player accounts: approve sign-ups, rename players, set their pictures, remove accounts. */
 export function PlayersPage() {
   const queryClient = useQueryClient();
-  const users = useQuery({ queryKey: ['users'], queryFn: () => api<UserAccount[]>('/users') });
+  const users = useQuery({
+    queryKey: ['users'],
+    queryFn: () => api<UserAccount[]>('/users'),
+    refetchInterval: 30_000,
+  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['users'] });
   const approve = useMutation({
     mutationFn: (id: number) => api(`/users/${id}/approve`, { method: 'POST' }),
@@ -107,6 +145,7 @@ export function PlayersPage() {
       <ul className="list">
         {active.map((u) => (
           <PlayerRow key={u.id} user={u} onChanged={refresh}>
+            <TrackingState user={u} onChanged={refresh} />
             {confirming === u.id ? (
               <>
                 <button className="danger" onClick={() => remove.mutate(u.id)}>

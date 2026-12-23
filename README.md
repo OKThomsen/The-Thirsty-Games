@@ -59,6 +59,23 @@ Browsers only share GPS on HTTPS (or `localhost`), so phones on your Wi-Fi openi
 `http://<your-pc>:8100` won't get a location. Testing with friends' phones needs the hosted
 HTTPS version at https://pubcrawl.kjaer-thomsen.dk (see Production).
 
+### OwnTracks: tracking with a locked phone
+
+Browsers stop sending GPS when the phone is locked, so players also install the free app
+**OwnTracks** (iOS/Android). On their own page, **📡 Tracking** takes them through it: install, allow
+location *Always*, turn on **Allow external configuration** in OwnTracks (off by default; without it
+the app refuses the link), then a button (or QR code) fills in everything. It's per player account,
+so it's done once and works for every game.
+
+- The app sends to `/api/owntracks` with the player's own key; only its hash is stored. Making new
+  settings replaces the key. **Players** on `/gm` shows when each app last sent something, and
+  **Reset tracking** stops a key.
+- The newest position counts, from OwnTracks or the open web page. Positions the phone saved up
+  without a signal arrive late and only fill in the walk for the recap video.
+- Outside a game no positions are kept. The server can't turn the app off: players do that.
+- In testing mode a **Test location** (or a tribute moved by the gamemaster) holds for 2 minutes
+  before OwnTracks takes over again.
+
 ## Testing mode
 
 A game can be flagged **🧪 Testing mode** when it's created (or toggled on its page at any time),

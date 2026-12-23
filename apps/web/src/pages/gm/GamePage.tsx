@@ -444,6 +444,7 @@ export function GamePage() {
                 {t.position
                   ? `seen ${timeAgo(t.position.seenAt)} via ${t.position.source}${t.position.battery !== null ? ` · 🔋${t.position.battery}%` : ''}`
                   : 'no position yet'}
+                {!t.hasTracking && ' · OwnTracks not set up'}
               </div>
               {editing === t.id && (
                 <AvatarPicker
