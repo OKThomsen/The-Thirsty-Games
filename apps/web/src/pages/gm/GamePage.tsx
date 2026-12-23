@@ -1,5 +1,5 @@
 import {
-  circleWithin,
+  canShrinkTo,
   MIN_ZONE_RADIUS_M,
   TRACKER,
   type Circle as ZoneCircle,
@@ -94,7 +94,7 @@ export function GamePage() {
   const inGame = new Set(state.tributes.map((t) => t.userId));
   const addable = users.data?.filter((u) => u.status === 'active' && !inGame.has(u.id)) ?? [];
   const zoneValid =
-    newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && circleWithin(newZone, state.zone);
+    newZone !== null && newZone.radiusM >= MIN_ZONE_RADIUS_M && canShrinkTo(newZone, state.zone);
   const alive = state.tributes.filter((t) => t.alive).length;
   const unannounced = state.tributes.filter((t) => !t.alive && !t.deathAnnounced);
 
@@ -256,14 +256,15 @@ export function GamePage() {
             ) : (
               <>
                 <p className="muted small">
-                  Click the map to move the new centre. It must fit inside the current zone.
+                  Click the map to move the new centre. It must be inside the current zone; the edge
+                  may stick out.
                 </p>
                 <label>
                   New radius: {newZone.radiusM} m
                   <input
                     type="range"
                     min={MIN_ZONE_RADIUS_M}
-                    max={Math.round(state.zone.radiusM)}
+                    max={Math.ceil(state.zone.radiusM) - 1}
                     step={10}
                     value={newZone.radiusM}
                     onChange={(e) => setNewZone({ ...newZone, radiusM: Number(e.target.value) })}

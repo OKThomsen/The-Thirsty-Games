@@ -51,7 +51,7 @@ export const errorText: Record<string, string> = {
   username_taken: 'That username is taken.',
   already_in_a_game: 'That player is already in another game.',
   user_not_approved: 'Approve the player first.',
-  zone_not_inside: 'The new zone must fit inside the current one.',
+  zone_not_inside: 'The new zone must be smaller, with its centre inside the current one.',
   zone_too_small: 'The zone is too small.',
   not_setup: 'The game has already started.',
   not_running: 'The game is not running.',

@@ -28,9 +28,12 @@ export function insideCircle(point: LatLng, circle: Circle): boolean {
   return distanceM(point, circle.center) <= circle.radiusM;
 }
 
-/** Whether `inner` lies completely inside `outer` (a shrunken zone must fit in the old one). */
-export function circleWithin(inner: Circle, outer: Circle): boolean {
-  return distanceM(inner.center, outer.center) + inner.radiusM <= outer.radiusM + 0.5;
+/**
+ * Whether the zone can shrink to `target`: it must be smaller, with its centre inside the current
+ * zone. It may stick out over the current edge.
+ */
+export function canShrinkTo(target: Circle, zone: Circle): boolean {
+  return target.radiusM < zone.radiusM && insideCircle(target.center, zone);
 }
 
 /** Odense city centre (Flakhaven), where new arenas start. */

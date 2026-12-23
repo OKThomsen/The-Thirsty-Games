@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  circleWithin,
+  canShrinkTo,
   distanceM,
   giveItem,
   rollItems,
@@ -559,7 +559,7 @@ export const gameRoutes: FastifyPluginAsync<{
   /**
    * Announces a zone shrink, as in a battle royale: players see the target zone at once; after
    * `delayMin` the zone starts closing in, and it reaches the target `durationMin` later. The
-   * target must fit inside the current zone. One shrink at a time.
+   * target must be smaller, with its centre inside the current zone. One shrink at a time.
    */
   app.post<{
     Params: { id: number };
@@ -588,7 +588,7 @@ export const gameRoutes: FastifyPluginAsync<{
       const { target, delayMin, durationMin } = request.body;
       if (target.radiusM < MIN_ZONE_RADIUS_M)
         return reply.code(400).send({ error: 'zone_too_small' });
-      if (!circleWithin(target, game.zone))
+      if (!canShrinkTo(target, game.zone))
         return reply.code(400).send({ error: 'zone_not_inside' });
       const now = Date.now();
       const startsAt = now + delayMin * 60_000;

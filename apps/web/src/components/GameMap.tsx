@@ -83,10 +83,13 @@ export function FitZone({ zone }: { zone: ZoneCircle | undefined }) {
  */
 export function FollowZone({
   zone,
+  next,
   recenter = 0,
   insetLeft = 0,
 }: {
   zone: ZoneCircle | undefined;
+  /** The zone it's shrinking to, kept in view too: it may stick out over the current one. */
+  next?: ZoneCircle;
   /** Bump it to fit the zone again (after someone panned or zoomed the map). */
   recenter?: number;
   /** Pixels on the left covered by a panel: the zone is fitted beside it. */
@@ -96,18 +99,20 @@ export function FollowZone({
   const last = useRef<string | null>(null);
   useEffect(() => {
     if (!zone) return;
-    const key = `${zone.center.lat},${zone.center.lng},${Math.round(zone.radiusM)},${recenter}`;
+    const key = `${zone.center.lat},${zone.center.lng},${Math.round(zone.radiusM)},${next?.center.lat},${next?.center.lng},${next?.radiusM},${recenter}`;
     if (key === last.current) return;
     const first = last.current === null;
     last.current = key;
     map.options.zoomSnap = 0;
-    map.fitBounds(L.latLng(zone.center).toBounds(zone.radiusM * 2), {
+    const bounds = L.latLng(zone.center).toBounds(zone.radiusM * 2);
+    if (next) bounds.extend(L.latLng(next.center).toBounds(next.radiusM * 2));
+    map.fitBounds(bounds, {
       paddingTopLeft: [24 + insetLeft, 24],
       paddingBottomRight: [24, 24],
       animate: !first,
       duration: 0.9,
     });
-  }, [map, zone, recenter, insetLeft]);
+  }, [map, zone, next, recenter, insetLeft]);
   return null;
 }
 
