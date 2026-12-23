@@ -67,14 +67,22 @@ export function BaseMap({
 }
 
 /** Zooms the map to the zone the first time it's known (and when `key` changes). */
-export function FitZone({ zone }: { zone: ZoneCircle | undefined }) {
+export function FitZone({
+  zone,
+  snug = false,
+}: {
+  zone: ZoneCircle | undefined;
+  /** Fill the map with the zone exactly, instead of at the nearest whole zoom step. */
+  snug?: boolean;
+}) {
   const map = useMap();
   const done = useRef(false);
   useEffect(() => {
     if (!zone || done.current) return;
     done.current = true;
+    if (snug) map.options.zoomSnap = 0;
     map.fitBounds(L.latLng(zone.center).toBounds(zone.radiusM * 2), { padding: [20, 20] });
-  }, [map, zone]);
+  }, [map, zone, snug]);
   return null;
 }
 

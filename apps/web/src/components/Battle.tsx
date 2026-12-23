@@ -380,20 +380,14 @@ export function ChallengeCard({
   tributes,
   busy,
   onChallenge,
+  onCancel,
 }: {
   tributes: { id: number; name: string }[];
   busy: boolean;
   onChallenge: (tributeId: number) => void;
+  onCancel: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<number | null>(null);
-  if (!open) {
-    return (
-      <button className="primary big fight-button" onClick={() => setOpen(true)}>
-        ⚔ Fight a tribute
-      </button>
-    );
-  }
   return (
     <section className="card">
       <h3>⚔ Who do you fight?</h3>
@@ -418,7 +412,7 @@ export function ChallengeCard({
         >
           Challenge
         </button>
-        <button className="ghost" onClick={() => setOpen(false)}>
+        <button className="ghost" onClick={onCancel}>
           Cancel
         </button>
       </div>

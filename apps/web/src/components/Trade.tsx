@@ -1,3 +1,4 @@
+import { TRADE_DISTANCE_M } from '@thirsty/core';
 import { useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { MyTrade } from '../types';
@@ -92,23 +93,18 @@ export function StartTrade({
   tributes,
   busy,
   onStart,
+  onCancel,
 }: {
   tributes: { id: number; name: string }[];
   busy: boolean;
   onStart: (tributeId: number) => void;
+  onCancel: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [partner, setPartner] = useState<number | null>(null);
-  if (!open) {
-    return (
-      <button className="fight-button" onClick={() => setOpen(true)}>
-        🤝 Trade with a tribute
-      </button>
-    );
-  }
   return (
     <section className="card">
       <h3>🤝 Trade with who?</h3>
+      <p className="muted small">You must be within {TRADE_DISTANCE_M} m of each other.</p>
       <select
         value={partner ?? ''}
         onChange={(e) => setPartner(e.target.value ? Number(e.target.value) : null)}
@@ -128,7 +124,7 @@ export function StartTrade({
         >
           Start trade
         </button>
-        <button className="ghost" onClick={() => setOpen(false)}>
+        <button className="ghost" onClick={onCancel}>
           Cancel
         </button>
       </div>

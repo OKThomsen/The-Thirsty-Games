@@ -7,13 +7,15 @@ import {
   inSlot,
   insideCircle,
   slotOf,
+  ZONE_DAMAGE,
+  ZONE_INTERVAL_S,
   type LatLng,
 } from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { sessionKey, useLogout } from '../auth';
-import { AvatarPicker } from '../components/AvatarPicker';
+import { Avatar, AvatarPicker } from '../components/AvatarPicker';
 import { RadioPicker, TrackerPicker, TrackingCard } from '../components/Tracker';
 import { FallenOverlay } from '../components/FallenOverlay';
 import {
@@ -40,25 +42,34 @@ import { HpBar } from '../components/HpBar';
 import { Inventory } from '../components/Inventory';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
+import { Sheet } from '../components/Sheet';
 import { describeItem, errorText, itemIcon, itemName, timeAgo } from '../format';
 import type { FallenEvent, GameEvent, MyGame } from '../types';
 
 /** How often the open app sends its GPS position (it reads it continuously). */
 const SEND_EVERY_MS = 10_000;
 
-/** Sends the phone's GPS while the page is open. Returns a status line for the page. */
+/** What's open over the map; null is just the map. */
+type SheetName =
+  'me' | 'news' | 'inventory' | 'trade' | 'track' | 'radio' | 'fight' | 'ground' | 'camera';
+
+/** How long the result of an action stays over the map. */
+const NOTICE_MS = 7000;
+
+/** Sends the phone's GPS while the page is open. Returns a status line, and whether it works. */
 function useSendPosition(enabled: boolean) {
-  const [status, setStatus] = useState<string>('Waiting for GPS…');
+  const [{ status, ok }, set] = useState({ status: 'Waiting for GPS…', ok: false });
   const lastSent = useRef(0);
   useEffect(() => {
     if (!enabled) return;
+    const setStatus = (status: string, ok = false) => set({ status, ok });
     if (!('geolocation' in navigator)) {
       setStatus('This browser has no GPS.');
       return;
     }
     const watch = navigator.geolocation.watchPosition(
       (pos) => {
-        setStatus(`GPS ok (±${Math.round(pos.coords.accuracy)} m)`);
+        setStatus(`GPS ok (±${Math.round(pos.coords.accuracy)} m)`, true);
         if (Date.now() - lastSent.current < SEND_EVERY_MS) return;
         lastSent.current = Date.now();
         void api('/me/position', {
@@ -80,7 +91,7 @@ function useSendPosition(enabled: boolean) {
     );
     return () => navigator.geolocation.clearWatch(watch);
   }, [enabled]);
-  return status;
+  return { status, ok };
 }
 
 /** How often a test location is sent again, so it never goes stale. */
@@ -134,7 +145,7 @@ function useUnseenFallen(gameId: number | undefined, event: FallenEvent | null) 
   return { unseen: event && event.id > seen ? event : null, markSeen };
 }
 
-/** News this phone hasn't shown yet, as toasts. The first visit starts from "now". */
+/** How much news this phone hasn't shown yet. The first visit starts from "now". */
 function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
   const key = `thirsty:seen-news:${gameId}`;
   const [seen, setSeen] = useStoredNumber(key);
@@ -144,9 +155,10 @@ function useUnseenNews(gameId: number | undefined, news: GameEvent[]) {
   }, [gameId, key, newest, setSeen]);
   return {
     // Battle results are shown on the battle screen already.
-    unseen: news.filter((e) => e.id > seen && e.kind !== 'battle').slice(0, 3),
+    unread: news.filter((e) => e.id > seen && e.kind !== 'battle').length,
     seen,
-    dismiss: () => setSeen(newest),
+    newest,
+    markRead: setSeen,
   };
 }
 
@@ -161,16 +173,17 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   // The fallen stay where they fell: their phone stops sending positions.
   const alive = me?.alive !== false;
   const test = useTestLocation(game?.testMode === true && alive);
-  const gpsStatus = useSendPosition(
-    game !== null && game.status !== 'finished' && !test.active && alive,
-  );
-  const [picking, setPicking] = useState(false);
-  const [radioing, setRadioing] = useState(false);
+  const gps = useSendPosition(game !== null && game.status !== 'finished' && !test.active && alive);
+  const [sheet, setSheet] = useState<SheetName | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  // News up to here was read before the board was opened: the rest is marked new on it.
+  const [newsSince, setNewsSince] = useState(0);
   const radio = useMutation({
     mutationFn: (hotspotId: number) => api('/me/radio', { method: 'POST', body: { hotspotId } }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
-      setRadioing(false);
+      setNotice('📻 Airstrike requested. The Gamemakers will decide.');
+      setSheet(null);
     },
   });
   const radioError =
@@ -185,7 +198,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
     mutationFn: (tributeId: number) => api('/me/track', { method: 'POST', body: { tributeId } }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['me', 'game'] });
-      setPicking(false);
+      setSheet(null);
     },
   });
   const trackError =
@@ -196,6 +209,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         : null;
   const fallen = useUnseenFallen(game?.id, game?.latestFallen ?? null);
   const news = useUnseenNews(game?.id, game?.news ?? []);
+  // Everything on the open board counts as read, also what comes in meanwhile.
+  const { seen: newsSeen, newest: newestNews, markRead } = news;
+  useEffect(() => {
+    if (sheet === 'news' && newestNews > newsSeen) markRead(newestNews);
+  }, [sheet, newestNews, newsSeen, markRead]);
   const liveZone = useLiveZone(game?.zone, game?.zoneShrink);
   const [notice, setNotice] = useState<string | null>(null);
   const [seenBattle, setSeenBattle] = useStoredNumber(`thirsty:seen-battle:${game?.id}`);
@@ -290,6 +308,28 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         ? 'Something went wrong.'
         : null;
 
+  // Notices and errors over the map clear themselves.
+  const { reset: resetAct } = act;
+  useEffect(() => {
+    if (!notice && !actError) return;
+    const timer = setTimeout(() => {
+      setNotice(null);
+      resetAct();
+    }, NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice, actError, resetAct]);
+  // A trade opens on both phones (unless the player is busy with something else), and closes
+  // when it's done or called off.
+  const tradeId = data?.trade?.id ?? null;
+  const lastTrade = useRef<number | null>(null);
+  useEffect(() => {
+    const before = lastTrade.current;
+    lastTrade.current = tradeId;
+    if (tradeId !== null && tradeId !== before)
+      setSheet((open) => (open === null || open === 'inventory' ? 'trade' : open));
+    if (tradeId === null && before !== null) setSheet((open) => (open === 'trade' ? null : open));
+  }, [tradeId]);
+
   if (!data) return <main className="center muted">Loading…</main>;
   if (!game || !me) {
     return (
@@ -311,6 +351,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   }
 
   const running = game.status === 'running';
+  const playing = running && me.alive;
+  const fighting = battle !== null && battle.status !== 'ended';
   const fresh = me.position && Date.now() - new Date(me.position.seenAt).getTime() < 2 * 60 * 1000;
   const zone = liveZone.current ?? game.zone;
   const outside = me.position && !insideCircle(me.position, zone);
@@ -324,9 +366,18 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
     running && me.position && fresh
       ? game.hotspots.find((h) => !h.ruined && distanceM(me.position!, h) <= h.radiusM + allowance)
       : undefined;
+  const photoNeeded = atBar !== undefined && (data.photoNeeded?.includes(atBar.id) ?? false);
   // The district the player is in (photos are tagged with it on the server too).
   const district = me.position ? districtAt(game.startZone, game.districts, me.position) : null;
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
+  const gpsTrouble = me.alive && game.status !== 'finished' && !test.active && !gps.ok;
+  // What the last action did: on the open sheet, or over the map.
+  const feedback = (
+    <>
+      {actError && <p className="error alert">{actError}</p>}
+      {notice && !actError && <p className="notice">{notice}</p>}
+    </>
+  );
 
   return (
     <main className="player">
@@ -353,18 +404,6 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         />
       )}
       {fallen.unseen && <FallenOverlay event={fallen.unseen} onDone={fallen.markSeen} />}
-      {news.unseen.length > 0 && (
-        <div className="toasts">
-          {news.unseen.map((e) => (
-            <div key={e.id} className={`toast ${e.tributeId !== null ? 'private' : ''}`}>
-              <span>{e.message}</span>
-            </div>
-          ))}
-          <button className="primary" onClick={news.dismiss}>
-            Got it
-          </button>
-        </div>
-      )}
       {me.pendingItem && me.alive && (
         <div className="modal-backdrop">
           <div className="card modal">
@@ -394,22 +433,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         </div>
       )}
 
-      <header className="player-head">
-        <div>
-          <h1 className="title small">{game.name}</h1>
-          <span className={`badge status-${game.status}`}>{game.status}</span>
-        </div>
-        <div className="row">
-          <Link className="ghost button" to="/games" title="Past games and arenas">
-            🏆
-          </Link>
-          <button className="ghost" onClick={() => logout.mutate()}>
-            Log out
-          </button>
-        </div>
-      </header>
       <BaseMap className="map player-map">
-        <FitZone zone={game.zone} />
+        <FitZone zone={game.zone} snug />
         <DistrictLayer area={game.startZone} districts={game.districts} />
         <Zone zone={zone} />
         <NextZone shrink={game.zoneShrink} />
@@ -447,93 +472,189 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         <AirstrikeTargets strikes={data.airstrikes ?? []} hotspots={game.hotspots} />
         {test.active && <MapClick onClick={test.moveTo} />}
       </BaseMap>
-      {game.testMode && (
-        <div className={`test-bar ${test.active ? 'on' : ''}`}>
-          <span>
-            🧪 Test location: <strong>{test.active ? 'on' : 'off'}</strong>
-            {test.active && <span className="small"> · click the map to go there</span>}
-          </span>
-          <button className="small" onClick={test.toggle}>
-            {test.active ? 'Use real GPS' : 'Turn on'}
+
+      {/* Top left: health (tap for the player's own page), and what needs attention under it. */}
+      <div className="hud-top">
+        <button className="hud-hp" aria-label="You and the game" onClick={() => setSheet('me')}>
+          <Avatar name={name} avatar={avatar} size={34} />
+          <HpBar hp={me.hp} maxHp={me.maxHp} />
+        </button>
+        <div className="hud-alerts">
+          {!me.alive && (
+            <p className="warning">You have fallen. Join the gamemaster for a drink.</p>
+          )}
+          {game.status !== 'running' && (
+            <p className="notice">
+              {game.status === 'setup' ? 'The games have not started yet.' : 'The games are over.'}
+            </p>
+          )}
+          {gpsTrouble && <p className="notice">📍 {gps.status}</p>}
+          {game.testMode && (
+            <button className={`test-bar ${test.active ? 'on' : ''}`} onClick={test.toggle}>
+              {test.active ? '🧪 Tap the map to move · use real GPS' : '🧪 Test location: off'}
+            </button>
+          )}
+          <ZoneCountdown phase={liveZone.phase} />
+          {playing && outside && (
+            <p className="warning">
+              ⚠ Outside the arena: −{ZONE_DAMAGE} HP every {ZONE_INTERVAL_S} s. Get back in!
+            </p>
+          )}
+          {playing && !outside && outsideNext && (
+            <p className="warning hazard">⭕ You are outside the next zone. Start moving!</p>
+          )}
+          {playing &&
+            inHazards.map((h) => (
+              <p key={h.id} className="warning hazard">
+                ☣ You are in the {h.name}: {h.damage} HP every {h.intervalMin} min. Get out!
+              </p>
+            ))}
+          {(data.airstrikes ?? []).map((s) => {
+            const place = game.hotspots.find((h) => h.id === s.hotspotId);
+            const here = atBar?.id === s.hotspotId;
+            return (
+              <p key={s.hotspotId} className={`warning ${here ? '' : 'hazard'}`}>
+                ✈ Airstrike on {place?.name ?? 'a place'} in{' '}
+                {clock(Date.parse(s.landsAt) - strikeNow)}
+                {here ? '. You are there – get out!' : '.'}
+              </p>
+            );
+          })}
+          {me.alive &&
+            data.spotted?.map((s) => (
+              <p key={s.id} className="notice">
+                📹 {s.name} is at {game.hotspots.find((h) => h.id === s.hotspotId)?.name ?? '?'}
+              </p>
+            ))}
+          {sheet === null && feedback}
+        </div>
+      </div>
+
+      <div className="hud-right">
+        <button
+          className="hud-button"
+          aria-label={`News from the Capitol${news.unread > 0 ? `, ${news.unread} unread` : ''}`}
+          onClick={() => {
+            setNewsSince(news.seen);
+            setSheet('news');
+          }}
+        >
+          📰
+          {news.unread > 0 && <span className="hud-badge">{news.unread}</span>}
+        </button>
+        {playing && (
+          <button
+            className={`hud-button ${photoNeeded ? 'wanted' : ''}`}
+            aria-label="Take a photo or video"
+            onClick={() => setSheet('camera')}
+          >
+            📷
           </button>
+        )}
+      </div>
+
+      {/* What the player can do right where they are. */}
+      {playing && (
+        <div className="hud-here">
+          {data.trade && (
+            <button className="primary" onClick={() => setSheet('trade')}>
+              🤝 Trade with {data.trade.partner}
+            </button>
+          )}
+          {game.caches.length > 0 && (
+            <button onClick={() => setSheet('ground')}>🎒 Items on the ground</button>
+          )}
+          {atBar && (
+            <button onClick={() => setSheet('camera')}>
+              {atBar.kind === 'poi' ? '📸' : '🍺'} {atBar.name}
+              <span className="small muted">
+                {photoNeeded
+                  ? atBar.kind === 'poi'
+                    ? 'Photo task here'
+                    : 'Take a photo to open the loot'
+                  : `${atBar.stock?.length ?? 0} item${atBar.stock?.length === 1 ? '' : 's'} here`}
+              </span>
+            </button>
+          )}
         </div>
       )}
-      <ZoneCountdown phase={liveZone.phase} />
-      {me.alive && outside && (
-        <p className="warning">⚠ You are outside the arena and will lose HP. Get back in!</p>
-      )}
-      {me.alive && !outside && outsideNext && (
-        <p className="warning hazard">
-          ⭕ You are outside the next zone (white dashed circle). Start moving!
-        </p>
-      )}
-      {me.alive &&
-        inHazards.map((h) => (
-          <p key={h.id} className="warning hazard">
-            ☣ You are in the {h.name}: {h.damage} HP every {h.intervalMin} min. Get out!
-          </p>
-        ))}
-      {actError && <p className="error">{actError}</p>}
-      {notice && !actError && <p className="notice">{notice}</p>}
 
-      {(data.airstrikes ?? []).map((s) => {
-        const place = game.hotspots.find((h) => h.id === s.hotspotId);
-        const here = atBar?.id === s.hotspotId;
-        return (
-          <p key={s.hotspotId} className={`warning ${here ? '' : 'hazard'}`}>
-            ✈ Airstrike on {place?.name ?? 'a place'} in {clock(Date.parse(s.landsAt) - strikeNow)}
-            {here ? '. You are there – get out!' : '.'}
-          </p>
-        );
-      })}
-      {me.alive && (data.spotted?.length ?? 0) > 0 && (
-        <section className="card tracking">
-          <div>
-            <strong>📹 Your spycams see:</strong>
-            <ul className="plain small">
-              {data.spotted!.map((s) => (
-                <li key={s.id}>
-                  {s.name} at {game.hotspots.find((h) => h.id === s.hotspotId)?.name ?? '?'}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      )}
-      {me.alive && running && radioing && (
-        <RadioPicker
-          places={game.hotspots}
-          busy={radio.isPending}
-          error={radioError}
-          onPick={(hotspotId) => radio.mutate(hotspotId)}
-          onCancel={() => setRadioing(false)}
-        />
-      )}
-      {me.alive && data.tracked && <TrackingCard tracked={data.tracked} />}
-      {me.alive && running && picking && !data.tracked && (
-        <TrackerPicker
-          tributes={game.tributes}
-          busy={track.isPending}
-          error={trackError}
-          onPick={(tributeId) => track.mutate(tributeId)}
-          onCancel={() => setPicking(false)}
-        />
+      <button
+        className="hud-button big hud-bag"
+        aria-label="Inventory"
+        onClick={() => setSheet('inventory')}
+      >
+        🎒
+      </button>
+      {playing && !fighting && (
+        <button
+          className="hud-button big hud-fight"
+          aria-label="Fight a tribute"
+          onClick={() => {
+            fight.reset();
+            setSheet('fight');
+          }}
+        >
+          ⚔️
+        </button>
       )}
 
-      {running && me.alive && !(battle && battle.status !== 'ended') && (
-        <>
-          {fightError && <p className="error">{fightError}</p>}
-          <ChallengeCard
-            tributes={game.tributes}
-            busy={fight.isPending}
-            onChallenge={(tributeId) => fight.mutate({ tributeId })}
+      {sheet === 'news' && (
+        <Sheet title="News from the Capitol" onClose={closeSheet}>
+          <News news={game.news} limit={30} isNew={(e) => e.id > newsSince} />
+        </Sheet>
+      )}
+
+      {sheet === 'inventory' && (
+        <Sheet title="Inventory" onClose={closeSheet}>
+          {feedback}
+          <Inventory
+            items={me.items}
+            alive={me.alive}
+            canUse={running}
+            atBar={atBar?.name ?? null}
+            onUse={(item) => act.mutate({ path: 'use', body: { item } })}
+            onDrop={(item) => act.mutate({ path: 'drop', body: { item } })}
+            onTrack={() => {
+              track.reset();
+              setSheet('track');
+            }}
+            tracking={data.tracked?.name ?? null}
+            onRadio={() => {
+              radio.reset();
+              setSheet('radio');
+            }}
+            primary={me.primaryWeapon}
+            onPrimary={
+              fighting ? undefined : (weapon) => act.mutate({ path: 'primary', body: { weapon } })
+            }
+            onScan={
+              atBar ? () => act.mutate({ path: 'scan', body: { hotspotId: atBar.id } }) : undefined
+            }
+            onPlant={
+              atBar
+                ? (item) => act.mutate({ path: 'plant', body: { hotspotId: atBar.id, item } })
+                : undefined
+            }
           />
-        </>
+          {me.alive && data.tracked && <TrackingCard tracked={data.tracked} />}
+          {playing && !fighting && (
+            <button
+              className="primary"
+              onClick={() => {
+                trading.reset();
+                setSheet('trade');
+              }}
+            >
+              🤝 {data.trade ? `Trade with ${data.trade.partner}` : 'Trade with another tribute'}
+            </button>
+          )}
+        </Sheet>
       )}
 
-      {running && me.alive && !(battle && battle.status !== 'ended') && (
-        <>
-          {tradeError && <p className="error">{tradeError}</p>}
+      {sheet === 'trade' && playing && !fighting && (
+        <Sheet title="Trade" onClose={closeSheet}>
+          {tradeError && <p className="error alert">{tradeError}</p>}
           {data.trade ? (
             <TradePanel
               trade={data.trade}
@@ -543,125 +664,143 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
             />
           ) : (
             <StartTrade
-              tributes={game.tributes}
+              tributes={game.tributes.filter((t) => !t.fallen)}
               busy={trading.isPending}
               onStart={(tributeId) => trading.mutate({ tributeId })}
+              onCancel={() => setSheet('inventory')}
             />
           )}
-        </>
+        </Sheet>
       )}
 
-      {me.alive &&
-        running &&
-        game.caches.map((cache) => (
-          <LootPile
-            key={cache.id}
-            className="at-bar"
-            title="🎒 Items on the ground"
-            empty="Nothing left."
-            stock={cache.items}
-            items={me.items}
-            busy={act.isPending}
-            onTake={(item, swap) =>
-              act.mutate({
-                path: 'take',
-                body: { cacheId: cache.id, item, ...(swap ? { swap } : {}) },
-              })
-            }
+      {sheet === 'track' && playing && !data.tracked && (
+        <Sheet title="Tracker" onClose={closeSheet}>
+          <TrackerPicker
+            tributes={game.tributes}
+            busy={track.isPending}
+            error={trackError}
+            onPick={(tributeId) => track.mutate(tributeId)}
+            onCancel={() => setSheet('inventory')}
           />
-        ))}
+        </Sheet>
+      )}
 
-      {me.alive && !atBar && game.status === 'running' && (
-        <section className="card share-card">
-          <h3>📸 Share the moment</h3>
-          <p className="muted small">
-            {district ? (
-              <>
-                📍 You are in <strong>{district}</strong>: your photos and videos are tagged with
-                it.
-              </>
-            ) : (
-              'Photos and videos can be taken anywhere. The Gamemakers see them all.'
-            )}
-          </p>
-          <div className="row">
-            <CameraButtons
-              hotspotId={null}
-              labels={['Photo', 'Video']}
-              onDone={() =>
-                setNotice(district ? `📸 Shared, tagged 📍 ${district}.` : '📸 Shared.')
+      {sheet === 'radio' && playing && (
+        <Sheet title="Radio" onClose={closeSheet}>
+          <RadioPicker
+            places={game.hotspots}
+            busy={radio.isPending}
+            error={radioError}
+            onPick={(hotspotId) => radio.mutate(hotspotId)}
+            onCancel={() => setSheet('inventory')}
+          />
+        </Sheet>
+      )}
+
+      {sheet === 'fight' && playing && !fighting && (
+        <Sheet title="Fight a tribute" onClose={closeSheet}>
+          {fightError && <p className="error alert">{fightError}</p>}
+          <ChallengeCard
+            tributes={game.tributes.filter((t) => !t.fallen)}
+            busy={fight.isPending}
+            onChallenge={(tributeId) => fight.mutate({ tributeId }, { onSuccess: closeSheet })}
+            onCancel={closeSheet}
+          />
+        </Sheet>
+      )}
+
+      {sheet === 'ground' && playing && (
+        <Sheet title="On the ground" onClose={closeSheet}>
+          {feedback}
+          {game.caches.length === 0 && <p className="muted">Nothing left here.</p>}
+          {game.caches.map((cache) => (
+            <LootPile
+              key={cache.id}
+              className="at-bar"
+              title="🎒 Items on the ground"
+              empty="Nothing left."
+              stock={cache.items}
+              items={me.items}
+              busy={act.isPending}
+              onTake={(item, swap) =>
+                act.mutate({
+                  path: 'take',
+                  body: { cacheId: cache.id, item, ...(swap ? { swap } : {}) },
+                })
               }
             />
-          </div>
-        </section>
+          ))}
+        </Sheet>
       )}
 
-      {me.alive && atBar && (
-        <PlaceCard
-          place={{ ...atBar, stock: atBar.stock ?? [] }}
-          last={data.photos?.find((ph) => ph.hotspotId === atBar.id) ?? null}
-          needed={data.photoNeeded?.includes(atBar.id) ?? false}
-          items={me.items}
-          busy={act.isPending}
-          onTake={(item, swap) =>
-            act.mutate({
-              path: 'take',
-              body: { hotspotId: atBar.id, item, ...(swap ? { swap } : {}) },
-            })
-          }
-        />
+      {sheet === 'camera' && playing && (
+        <Sheet title="Photo or video" onClose={closeSheet}>
+          {feedback}
+          {atBar ? (
+            <PlaceCard
+              place={{ ...atBar, stock: atBar.stock ?? [] }}
+              last={data.photos?.find((ph) => ph.hotspotId === atBar.id) ?? null}
+              needed={photoNeeded}
+              items={me.items}
+              busy={act.isPending}
+              onTake={(item, swap) =>
+                act.mutate({
+                  path: 'take',
+                  body: { hotspotId: atBar.id, item, ...(swap ? { swap } : {}) },
+                })
+              }
+            />
+          ) : (
+            <section className="card">
+              <h3>📸 Share the moment</h3>
+              <p className="muted small">
+                {district ? (
+                  <>
+                    📍 You are in <strong>{district}</strong>: your photos and videos are tagged
+                    with it.
+                  </>
+                ) : (
+                  'Photos and videos can be taken anywhere. The Gamemakers see them all.'
+                )}{' '}
+                At a bar or point of interest, one opens the loot.
+              </p>
+              <div className="row">
+                <CameraButtons
+                  hotspotId={null}
+                  prominent
+                  labels={['Photo', 'Video']}
+                  onDone={() => {
+                    setNotice(district ? `📸 Shared, tagged 📍 ${district}.` : '📸 Shared.');
+                    setSheet((open) => (open === 'camera' ? null : open));
+                  }}
+                />
+              </div>
+            </section>
+          )}
+        </Sheet>
       )}
 
-      <section className="card">
-        <div className="me-head">
-          <h2>{name}</h2>
+      {sheet === 'me' && (
+        <Sheet title={name} onClose={closeSheet}>
           {picture}
-        </div>
-        <HpBar hp={me.hp} maxHp={me.maxHp} />
-        {!me.alive && <p className="error">You have fallen. Join the gamemaster for a drink.</p>}
-        <Inventory
-          items={me.items}
-          alive={me.alive}
-          canUse={running}
-          atBar={atBar?.name ?? null}
-          onUse={(item) => act.mutate({ path: 'use', body: { item } })}
-          onDrop={(item) => act.mutate({ path: 'drop', body: { item } })}
-          onTrack={() => {
-            track.reset();
-            setPicking(true);
-          }}
-          tracking={data.tracked?.name ?? null}
-          onRadio={() => {
-            radio.reset();
-            setRadioing(true);
-          }}
-          primary={me.primaryWeapon}
-          onPrimary={
-            battle && battle.status !== 'ended'
-              ? undefined
-              : (weapon) => act.mutate({ path: 'primary', body: { weapon } })
-          }
-          onScan={
-            atBar ? () => act.mutate({ path: 'scan', body: { hotspotId: atBar.id } }) : undefined
-          }
-          onPlant={
-            atBar
-              ? (item) => act.mutate({ path: 'plant', body: { hotspotId: atBar.id, item } })
-              : undefined
-          }
-        />
-        <p className="muted small">
-          {test.active ? 'Test location on (real GPS not sent)' : gpsStatus}
-          {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
-        </p>
-      </section>
-      <section className="card remaining-big">
-        <strong>{game.remaining}</strong> of {game.total} tributes remain
-      </section>
-      <section className="card">
-        <h3>News from the Capitol</h3>
-        <News news={game.news} isNew={(e) => e.id > news.seen} />
-      </section>
+          <p className="remaining-big no-margin">
+            <strong>{game.remaining}</strong> of {game.total} tributes remain
+          </p>
+          <p className="no-margin">
+            {game.name} <span className={`badge status-${game.status}`}>{game.status}</span>
+          </p>
+          <p className="muted small no-margin">
+            {test.active ? 'Test location on (real GPS not sent)' : gps.status}
+            {me.position && ` · last sent ${timeAgo(me.position.seenAt)} (${me.position.source})`}
+          </p>
+          <div className="row">
+            <Link className="button" to="/games">
+              🏆 Past games
+            </Link>
+            <button onClick={() => logout.mutate()}>Log out</button>
+          </div>
+        </Sheet>
+      )}
     </main>
   );
 }
