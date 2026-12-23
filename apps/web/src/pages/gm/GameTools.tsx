@@ -12,6 +12,7 @@ import {
 } from '@thirsty/core';
 import { useState } from 'react';
 import { clock, useNow } from '../../components/GameMap';
+import { SearchList } from '../../components/SearchList';
 import { LootChancesPanel } from '../../components/LootChancesPanel';
 import type { GameState } from '../../types';
 
@@ -81,29 +82,28 @@ const GIFTS = ITEMS.filter((i) => i.key !== DEFAULT_WEAPON);
 
 /** A sponsor's gift to one tribute. Only they hear of it. */
 export function SponsorTool({ state, act }: { state: GameState; act: GameAction }) {
-  const [tributeId, setTributeId] = useState('');
-  const [item, setItem] = useState(GIFTS[0]!.key);
+  const [tributeId, setTributeId] = useState<number | null>(null);
+  const [itemKey, setItemKey] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const alive = state.tributes.filter((t) => t.alive);
+  const tribute = alive.find((t) => t.id === tributeId);
+  const item = GIFTS.find((i) => i.key === itemKey);
   return (
     <details className="tool">
       <summary>🪂 Sponsor a tribute</summary>
       <div className="stack">
-        <select value={tributeId} onChange={(e) => setTributeId(e.target.value)}>
-          <option value="">Choose a tribute…</option>
-          {alive.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <select value={item} onChange={(e) => setItem(e.target.value)}>
-          {GIFTS.map((i) => (
-            <option key={i.key} value={i.key}>
-              {i.name} ({i.kind === 'weapon' ? `${i.damage} dmg` : i.description})
-            </option>
-          ))}
-        </select>
+        <SearchList
+          label="Search tributes"
+          options={alive.map((t) => ({ value: t.id, name: t.name }))}
+          value={tributeId}
+          onChange={setTributeId}
+        />
+        <SearchList
+          label="Search items"
+          options={GIFTS.map((i) => ({ value: i.key, name: i.name, icon: i.icon }))}
+          value={itemKey}
+          onChange={setItemKey}
+        />
         <input
           placeholder="Note from the sponsor (optional)"
           maxLength={200}
@@ -112,14 +112,16 @@ export function SponsorTool({ state, act }: { state: GameState; act: GameAction 
         />
         <button
           className="primary"
-          disabled={!tributeId}
+          disabled={!tribute || !item}
           onClick={() =>
+            tribute &&
+            item &&
             act(
               {
                 path: '/sponsor',
                 body: {
-                  tributeId: Number(tributeId),
-                  item,
+                  tributeId: tribute.id,
+                  item: item.key,
                   ...(message.trim() ? { message } : {}),
                 },
               },
@@ -127,7 +129,7 @@ export function SponsorTool({ state, act }: { state: GameState; act: GameAction 
             )
           }
         >
-          Send gift
+          {tribute && item ? `Send ${item.icon} ${item.name} to ${tribute.name}` : 'Send gift'}
         </button>
       </div>
     </details>

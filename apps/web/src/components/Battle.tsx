@@ -10,6 +10,7 @@ import { Fragment, useState } from 'react';
 import { itemIcon, itemName } from '../format';
 import type { BattleFighter, BattleLogEntry, MyBattle, Side } from '../types';
 import { LootPile } from './BarLoot';
+import { SearchList } from './SearchList';
 import { FightCamera } from './FightCamera';
 import { HpBar } from './HpBar';
 
@@ -388,29 +389,23 @@ export function ChallengeCard({
   onCancel: () => void;
 }) {
   const [target, setTarget] = useState<number | null>(null);
+  const chosen = tributes.find((t) => t.id === target);
   return (
     <section className="card">
       <h3>⚔ Who do you fight?</h3>
-      <div className="stack">
-        {tributes.map((t) => (
-          <label key={t.id} className="row">
-            <input
-              type="radio"
-              name="opponent"
-              checked={target === t.id}
-              onChange={() => setTarget(t.id)}
-            />
-            {t.name}
-          </label>
-        ))}
-      </div>
+      <SearchList
+        label="Search tributes"
+        options={tributes.map((t) => ({ value: t.id, name: t.name }))}
+        value={target}
+        onChange={setTarget}
+      />
       <div className="row">
         <button
           className="danger"
-          disabled={busy || target === null}
-          onClick={() => target !== null && onChallenge(target)}
+          disabled={busy || !chosen}
+          onClick={() => chosen && onChallenge(chosen.id)}
         >
-          Challenge
+          Challenge {chosen?.name}
         </button>
         <button className="ghost" onClick={onCancel}>
           Cancel

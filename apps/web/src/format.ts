@@ -14,6 +14,19 @@ export const itemName = (key: string) =>
 export const itemIcon = (key: string) =>
   key === RANDOM_ITEM ? '🎲' : (itemByKey(key)?.icon ?? '❔');
 
+/** Lower case without accents, and with the Danish letters as a plain keyboard writes them. */
+const fold = (text: string) =>
+  text
+    .toLowerCase()
+    .replaceAll('ø', 'o')
+    .replaceAll('æ', 'ae')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim();
+
+/** Whether a name contains what was typed in a search field ("soren" finds Søren). */
+export const matchesSearch = (name: string, query: string) => fold(name).includes(fold(query));
+
 /** One line about an item: damage, speed and hit rule for weapons, the effect for supplies. */
 export function describeItem(key: string): string {
   if (key === RANDOM_ITEM) return 'A random item, rolled when a game starts';
