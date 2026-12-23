@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import {
+  atPlace,
   CACHE_VISIBLE_M,
   MINE,
-  distanceM,
   districtAt,
   inSlot,
   insideCircle,
@@ -46,7 +46,7 @@ import { Inventory } from '../components/Inventory';
 import { NextZone, useLiveZone, ZoneCountdown } from '../components/LiveZone';
 import { News } from '../components/News';
 import { Sheet } from '../components/Sheet';
-import { describeItem, errorText, itemIcon, itemName, timeAgo } from '../format';
+import { describeItem, errorText, itemIcon, itemName, placeIcon, timeAgo } from '../format';
 import type { FallenEvent, GameEvent, MyGame } from '../types';
 
 /** How often the open app sends its GPS position (it reads it continuously). */
@@ -205,9 +205,11 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         ? 'Something went wrong.'
         : null;
   const placeName = (id: number) => game?.hotspots.find((h) => h.id === id)?.name ?? 'the bar';
-  // Ticks while there's a countdown to an airstrike or a hazard.
+  // Ticks while there's a countdown to an airstrike, a hazard or an airdrop.
   const tick = useNow(
-    (data?.airstrikes?.length ?? 0) > 0 || (game?.hazards.some((h) => !h.started) ?? false),
+    (data?.airstrikes?.length ?? 0) > 0 ||
+      (game?.hazards.some((h) => !h.started) ?? false) ||
+      (game?.hotspots.some((h) => !h.landed) ?? false),
   );
   const track = useMutation({
     mutationFn: (tributeId: number) => api('/me/track', { method: 'POST', body: { tributeId } }),
@@ -379,12 +381,18 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
     ? game.hazards.filter((h) => insideHazard(h, me.position!, district))
     : [];
   const comingHazards = game.hazards.filter((h) => !h.started);
-  const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
-  const atBar =
+  // Usually one place; an airdrop can land at a bar, and then it comes first.
+  const placesHere =
     running && me.position && fresh
-      ? game.hotspots.find((h) => !h.ruined && distanceM(me.position!, h) <= h.radiusM + allowance)
-      : undefined;
-  const photoNeeded = atBar !== undefined && (data.photoNeeded?.includes(atBar.id) ?? false);
+      ? game.hotspots
+          .filter((h) => !h.ruined && h.landed && atPlace(me.position!, h))
+          .sort((a, b) => Number(b.kind === 'airdrop') - Number(a.kind === 'airdrop'))
+      : [];
+  /** The bar or point of interest they're at: where they plant, scan and leave things. */
+  const atBar = placesHere.find((h) => h.kind !== 'airdrop');
+  const needsPhoto = (id: number) => data.photoNeeded?.includes(id) ?? false;
+  const photoWanted = placesHere.some((h) => needsPhoto(h.id));
+  const falling = game.hotspots.filter((h) => !h.landed && h.landsAt);
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
   const gpsTrouble = me.alive && game.status !== 'finished' && !test.active && !gps.ok;
   // What the last action did: on the open sheet, or over the map.
@@ -547,6 +555,12 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
                   out!
                 </p>
               ))}
+          {playing &&
+            falling.map((h) => (
+              <p key={h.id} className="notice">
+                📦 Airdrop lands in {clock(Date.parse(h.landsAt!) - tick)}
+              </p>
+            ))}
           {(data.airstrikes ?? []).map((s) => {
             const place = game.hotspots.find((h) => h.id === s.hotspotId);
             const here = atBar?.id === s.hotspotId;
@@ -581,7 +595,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         </button>
         {playing && (
           <button
-            className={`hud-button ${photoNeeded ? 'wanted' : ''}`}
+            className={`hud-button ${photoWanted ? 'wanted' : ''}`}
             aria-label="Take a photo or video"
             onClick={() => setSheet('camera')}
           >
@@ -601,18 +615,18 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
           {game.caches.length > 0 && (
             <button onClick={() => setSheet('ground')}>🎒 Items on the ground</button>
           )}
-          {atBar && (
-            <button onClick={() => setSheet('camera')}>
-              {atBar.kind === 'poi' ? '📸' : '🍺'} {atBar.name}
+          {placesHere.map((h) => (
+            <button key={h.id} onClick={() => setSheet('camera')}>
+              {placeIcon(h.kind)} {h.name}
               <span className="small muted">
-                {photoNeeded
-                  ? atBar.kind === 'poi'
+                {needsPhoto(h.id)
+                  ? h.kind === 'poi'
                     ? 'Photo task here'
                     : 'Take a photo to open the loot'
-                  : `${atBar.stock?.length ?? 0} item${atBar.stock?.length === 1 ? '' : 's'} here`}
+                  : `${h.stock?.length ?? 0} item${h.stock?.length === 1 ? '' : 's'} here`}
               </span>
             </button>
-          )}
+          ))}
         </div>
       )}
 
@@ -773,21 +787,23 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
       {sheet === 'camera' && playing && (
         <Sheet title="Photo or video" onClose={closeSheet}>
           {feedback}
-          {atBar ? (
+          {placesHere.map((h) => (
             <PlaceCard
-              place={{ ...atBar, stock: atBar.stock ?? [] }}
-              last={data.photos?.find((ph) => ph.hotspotId === atBar.id) ?? null}
-              needed={photoNeeded}
+              key={h.id}
+              place={{ ...h, stock: h.stock ?? [] }}
+              last={data.photos?.find((ph) => ph.hotspotId === h.id) ?? null}
+              needed={needsPhoto(h.id)}
               items={me.items}
               busy={act.isPending}
               onTake={(item, swap) =>
                 act.mutate({
                   path: 'take',
-                  body: { hotspotId: atBar.id, item, ...(swap ? { swap } : {}) },
+                  body: { hotspotId: h.id, item, ...(swap ? { swap } : {}) },
                 })
               }
             />
-          ) : (
+          ))}
+          {placesHere.length === 0 && (
             <section className="card">
               <h3>📸 Share the moment</h3>
               <p className="muted small">
@@ -799,7 +815,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
                 ) : (
                   'Photos and videos can be taken anywhere. The Gamemakers see them all.'
                 )}{' '}
-                At a bar or point of interest, one opens the loot.
+                At a bar, point of interest or airdrop, one opens the loot.
               </p>
               <div className="row">
                 <CameraButtons

@@ -6,6 +6,7 @@ import {
   ODENSE,
   type Districts,
   type Hazard,
+  type PlaceKind,
 } from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -22,7 +23,7 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import type { Position } from '../types';
-import { itemIcon, itemName, timeAgo } from '../format';
+import { itemIcon, itemName, placeIcon, timeAgo } from '../format';
 
 /**
  * Esri's Dark Gray Canvas base (no API key): streets, buildings, parks and water, with no shops,
@@ -277,6 +278,8 @@ export const icons = {
   bar: icon('pin-bar', '🍺'),
   poi: icon('pin-poi', '📸'),
   ruin: icon('pin-ruin', '🏚️'),
+  airdrop: icon('pin-airdrop', '📦', 36),
+  falling: icon('pin-airdrop falling', '🪂', 36),
   cache: icon('pin-cache', '🎒', 26),
   cornucopia: icon('pin-cornucopia', '🏛️', 36),
   /** A circle with the tribute's profile picture, or their initials without one. */
@@ -413,11 +416,20 @@ export function Cornucopia({ position }: { position: LatLng }) {
   );
 }
 
-/** Bars are amber, points of interest violet. */
-export const placeColor = (kind: 'bar' | 'poi' | undefined, ruined = false) =>
-  ruined ? '#777' : kind === 'poi' ? '#a274e0' : '#e0803a';
+/** Bars are amber, points of interest violet, airdrops gold. */
+export const placeColor = (kind: PlaceKind | undefined, ruined = false) =>
+  ruined ? '#777' : kind === 'poi' ? '#a274e0' : kind === 'airdrop' ? '#ffd23f' : '#e0803a';
 
-/** Bars and points of interest. */
+/** "📦 4:12" under the spot where an airdrop will land. */
+const landingLabel = (text: string) =>
+  L.divIcon({
+    className: 'strike-label landing-label',
+    html: `<span>📦 ${text}</span>`,
+    iconSize: [80, 20],
+    iconAnchor: [40, -20],
+  });
+
+/** Bars, points of interest and airdrops (with a countdown until they land). */
 export function Bars({
   hotspots,
   onSelect,
@@ -428,7 +440,9 @@ export function Bars({
   selected?: number | null;
   hotspots: {
     id?: number;
-    kind?: 'bar' | 'poi';
+    kind?: PlaceKind;
+    landsAt?: string | null;
+    landed?: boolean;
     name: string;
     lat: number;
     lng: number;
@@ -444,10 +458,18 @@ export function Bars({
     spycams?: unknown[];
   }[];
 }) {
+  const now = useNow(hotspots.some((h) => h.landed === false));
   return (
     <>
       {hotspots.map((h, i) => (
         <span key={h.id ?? i}>
+          {h.landed === false && h.landsAt && (
+            <Marker
+              position={h}
+              icon={landingLabel(clock(Date.parse(h.landsAt) - now))}
+              interactive={false}
+            />
+          )}
           <Circle
             center={h}
             radius={h.radiusM}
@@ -475,7 +497,18 @@ export function Bars({
             )}
           <Marker
             position={h}
-            icon={h.ruined ? icons.ruin : h.kind === 'poi' ? icons.poi : icons.bar}
+            icon={
+              h.ruined
+                ? icons.ruin
+                : h.kind === 'airdrop'
+                  ? h.landed === false
+                    ? icons.falling
+                    : icons.airdrop
+                  : h.kind === 'poi'
+                    ? icons.poi
+                    : icons.bar
+            }
+            zIndexOffset={h.kind === 'airdrop' ? 200 : 0}
             eventHandlers={onSelect && h.id ? { click: () => onSelect(h.id!) } : {}}
           >
             <Tooltip direction="top" offset={[0, -12]}>
@@ -489,7 +522,7 @@ export function Bars({
               <Popup offset={[0, -8]}>
                 <div className="place-popup">
                   <strong>
-                    {h.kind === 'poi' ? '📸' : '🍺'} {h.name}
+                    {placeIcon(h.kind)} {h.name}
                   </strong>
                   {h.ruined ? (
                     <div className="muted small">Blown up by the Gamemakers. Nothing is left.</div>
@@ -504,7 +537,13 @@ export function Bars({
                         </div>
                       ) : (
                         <>
-                          <div className="poi-task">{BAR_PHOTO_TASK}</div>
+                          <div className="poi-task">
+                            {h.kind !== 'airdrop'
+                              ? BAR_PHOTO_TASK
+                              : h.landed === false
+                                ? 'It lands here when the time is up.'
+                                : 'Take a photo right next to it to open it.'}
+                          </div>
                           {h.stock !== undefined ? (
                             <div className="muted small">
                               {h.stock.length === 0

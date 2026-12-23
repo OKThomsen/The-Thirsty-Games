@@ -1,10 +1,14 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  AIRDROP_RADIUS_M,
   canShrinkTo,
+  districtAt,
   districtNames,
   HAZARD_INTERVAL_S,
   intervalText,
+  MAX_AIRDROP_DELAY_MIN,
+  MAX_AIRDROP_ITEMS,
   MAX_HAZARD_DELAY_MIN,
   distanceM,
   giveItem,
@@ -42,6 +46,7 @@ import {
   tributes,
   users,
 } from '../db/schema.js';
+import { removeAirdrop } from '../games/airdrops.js';
 import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { hazardsOf, gameState, liveGameId, positionOf } from '../games/state.js';
@@ -788,6 +793,30 @@ export const gameRoutes: FastifyPluginAsync<{
     '/games/:id/hotspots/:hotspotId',
     { schema: { params: placeParams } },
     async (request, reply) => {
+      const [drop] = await db
+        .select()
+        .from(gameHotspots)
+        .where(
+          and(
+            eq(gameHotspots.id, request.params.hotspotId),
+            eq(gameHotspots.gameId, request.params.id),
+            eq(gameHotspots.kind, 'airdrop'),
+          ),
+        );
+      if (drop) {
+        await db.transaction(async (tx) => {
+          await removeAirdrop(tx, drop.id);
+          if (!drop.landed) {
+            await tx.insert(gameEvents).values({
+              gameId: drop.gameId,
+              kind: 'airdrop',
+              message: '📦 The Gamemakers called off the airdrop.',
+            });
+          }
+        });
+        hub.gameChanged(drop.gameId);
+        return reply.code(204).send();
+      }
       const photos = await db
         .select({ file: gamePhotos.file })
         .from(gamePhotos)
@@ -872,6 +901,7 @@ export const gameRoutes: FastifyPluginAsync<{
           .where(and(eq(gameHotspots.id, hotspotId), eq(gameHotspots.gameId, gameId)));
         if (!place) return { error: 'not_found', code: 404 } as const;
         if (place.ruined) return { error: 'ruined', code: 409 } as const;
+        if (place.kind === 'airdrop') return { error: 'not_a_bar', code: 409 } as const;
         const values = { status: 'scheduled' as const, damage, announced: announce, landsAt };
         const [strike] =
           requestId !== undefined
@@ -1060,7 +1090,7 @@ export const gameRoutes: FastifyPluginAsync<{
 
   /** Restocks bars: drops `count` random items at each. Everyone hears where. */
   app.post<{ Params: { id: number }; Body: { hotspotIds: number[]; count: number } }>(
-    '/games/:id/airdrop',
+    '/games/:id/restock',
     {
       schema: {
         params: idParams,
@@ -1092,12 +1122,17 @@ export const gameRoutes: FastifyPluginAsync<{
             eq(gameHotspots.gameId, gameId),
             inArray(gameHotspots.id, request.body.hotspotIds),
             eq(gameHotspots.ruined, false),
+            ne(gameHotspots.kind, 'airdrop'),
           ),
         );
       // Each bar gets its own random items.
       for (const bar of bars) {
         const drop = JSON.stringify(
-          rollItems(request.body.count, Math.random, lootWeightsFor(game.loot, bar.kind)),
+          rollItems(
+            request.body.count,
+            Math.random,
+            lootWeightsFor(game.loot, bar.kind === 'poi' ? 'poi' : 'bar'),
+          ),
         );
         await db
           .update(gameHotspots)
@@ -1110,10 +1145,66 @@ export const gameRoutes: FastifyPluginAsync<{
       await db.insert(gameEvents).values({
         gameId,
         kind: 'airdrop',
-        message: `📦 Airdrop! Fresh supplies at ${listOf(names)}.`,
+        message: `📦 Fresh supplies at ${listOf(names)}.`,
       });
       hub.gameChanged(gameId);
       return reply.code(204).send();
+    },
+  );
+
+  /**
+   * An airdrop: `count` random items that land on a spot after `delayMin`. Everyone sees where and
+   * when at once; what's in it opens to a photo taken right next to it.
+   */
+  app.post<{
+    Params: { id: number };
+    Body: { position: LatLng; count: number; delayMin: number };
+  }>(
+    '/games/:id/airdrops',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['position', 'count', 'delayMin'],
+          additionalProperties: false,
+          properties: {
+            position: latLngSchema,
+            count: { type: 'integer', minimum: 1, maximum: MAX_AIRDROP_ITEMS },
+            delayMin: { type: 'integer', minimum: 1, maximum: MAX_AIRDROP_DELAY_MIN },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const gameId = request.params.id;
+      const game = await runningGame(gameId, reply);
+      if (!game) return;
+      const { position, count, delayMin } = request.body;
+      const district = districtAt(game.startZone ?? game.zone, game.districts, position);
+      const near = district ? null : await nearestBar(gameId, { center: position, radiusM: 0 });
+      const [drop] = await db
+        .insert(gameHotspots)
+        .values({
+          gameId,
+          kind: 'airdrop',
+          name: 'Airdrop',
+          lat: position.lat,
+          lng: position.lng,
+          radiusM: AIRDROP_RADIUS_M,
+          stock: rollItems(count, Math.random, lootWeightsFor(game.loot, 'poi')),
+          landsAt: new Date(Date.now() + delayMin * 60_000),
+          landed: false,
+        })
+        .returning({ id: gameHotspots.id });
+      const where = district ? ` in ${district}` : near ? ` near ${near}` : '';
+      await db.insert(gameEvents).values({
+        gameId,
+        kind: 'airdrop',
+        message: `📦 An airdrop is coming! It lands${where} in ${minutes(delayMin)}. The spot is marked on your map.`,
+      });
+      hub.gameChanged(gameId);
+      return reply.code(201).send({ id: drop!.id });
     },
   );
 
@@ -1373,7 +1464,7 @@ export const gameRoutes: FastifyPluginAsync<{
     const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
     let best: { name: string; d: number } | null = null;
     for (const bar of bars) {
-      if (bar.ruined) continue;
+      if (bar.ruined || bar.kind === 'airdrop') continue;
       const d = distanceM(area.center, bar);
       if (d <= 150 && (!best || d < best.d)) best = { name: bar.name, d };
     }

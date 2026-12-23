@@ -10,7 +10,7 @@ import {
 } from '@thirsty/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Circle } from 'react-leaflet';
+import { Circle, Marker } from 'react-leaflet';
 import { useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../../api';
 import {
@@ -24,6 +24,7 @@ import {
   MapClick,
   TributeMarkers,
   AirstrikeTargets,
+  icons,
   Zone,
 } from '../../components/GameMap';
 import { NextZone, useLiveZone, ZoneCountdown } from '../../components/LiveZone';
@@ -31,6 +32,8 @@ import { BattleList } from '../../components/BattleList';
 import { News } from '../../components/News';
 import {
   AirdropTool,
+  RestockTool,
+  type AirdropDraft,
   DistrictsTool,
   HazardTool,
   LootTool,
@@ -86,6 +89,7 @@ export function GamePage() {
   const [moveTributes, setMoveTributes] = useState(false);
   const [place, setPlace] = useState<number | null>(null);
   const [adding, setAdding] = useState<Adding>(null);
+  const [airdrop, setAirdrop] = useState<AirdropDraft | null>(null);
   const [shrinkDelay, setShrinkDelay] = useState(10);
   const [shrinkDuration, setShrinkDuration] = useState(10);
   const liveZone = useLiveZone(game.data?.zone, game.data?.zoneShrink);
@@ -199,7 +203,21 @@ export function GamePage() {
 
         {state.status === 'running' && (
           <>
-            <AirdropTool state={state} act={action.mutate} />
+            <AirdropTool
+              state={state}
+              act={action.mutate}
+              draft={airdrop}
+              setDraft={(draft) => {
+                setAirdrop(draft);
+                // One thing at a time is placed by clicking the map.
+                if (draft) {
+                  setHazard(null);
+                  setNewZone(null);
+                  setAdding(null);
+                }
+              }}
+            />
+            <RestockTool state={state} act={action.mutate} />
             <SponsorTool state={state} act={action.mutate} />
             <AirstrikeTool state={state} act={action.mutate} />
             <HazardTool
@@ -208,7 +226,10 @@ export function GamePage() {
               draft={hazard}
               setDraft={(draft) => {
                 setHazard(draft);
-                if (draft) setNewZone(null);
+                if (draft) {
+                  setNewZone(null);
+                  setAirdrop(null);
+                }
               }}
             />
           </>
@@ -220,7 +241,10 @@ export function GamePage() {
           selected={place}
           setSelected={setPlace}
           adding={adding}
-          setAdding={setAdding}
+          setAdding={(kind) => {
+            setAdding(kind);
+            if (kind) setAirdrop(null);
+          }}
         />
         <LootTool state={state} act={action.mutate} />
         <DistrictsTool state={state} act={action.mutate} />
@@ -248,6 +272,7 @@ export function GamePage() {
               <button
                 onClick={() => {
                   setHazard(null);
+                  setAirdrop(null);
                   setNewZone({
                     center: state.zone.center,
                     radiusM: Math.round(state.zone.radiusM * 0.6),
@@ -518,6 +543,10 @@ export function GamePage() {
               )
             }
           />
+        )}
+        {airdrop && <MapClick onClick={(position) => setAirdrop({ ...airdrop, position })} />}
+        {airdrop?.position && (
+          <Marker position={airdrop.position} icon={icons.falling} interactive={false} />
         )}
         <Hazards hazards={state.hazards} area={state.startZone} districts={state.districts} />
         {hazard && (

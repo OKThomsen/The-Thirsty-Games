@@ -1,4 +1,4 @@
-import { describeHit, itemByKey, RANDOM_ITEM } from '@thirsty/core';
+import { describeHit, itemByKey, RANDOM_ITEM, type PlaceKind } from '@thirsty/core';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -10,6 +10,9 @@ export function timeAgo(iso: string, now = Date.now()): string {
 
 export const itemName = (key: string) =>
   key === RANDOM_ITEM ? 'Random' : (itemByKey(key)?.name ?? key);
+
+export const placeIcon = (kind: PlaceKind | undefined) =>
+  kind === 'poi' ? '📸' : kind === 'airdrop' ? '📦' : '🍺';
 
 export const itemIcon = (key: string) =>
   key === RANDOM_ITEM ? '🎲' : (itemByKey(key)?.icon ?? '❔');
@@ -50,6 +53,7 @@ export const errorText: Record<string, string> = {
   not_available: 'That tribute can’t fight right now.',
   trade_too_far: 'You need to be within 30 m of each other to trade (by your last GPS positions).',
   no_district: 'This game has no such district any more.',
+  not_landed: 'It has not landed yet.',
   yourself: 'You can’t pick yourself.',
   not_found: 'That place is gone.',
   already_tracking: 'Your tracker is already following someone.',

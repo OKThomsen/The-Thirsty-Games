@@ -86,7 +86,10 @@ export async function buildRecap(db: Database, game: Game) {
     .from(gamePhotos)
     .where(eq(gamePhotos.gameId, game.id))
     .orderBy(asc(gamePhotos.createdAt));
-  const bars = await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id));
+  // Airdrops come and go: only the city's own places are on the recap's map.
+  const bars = (
+    await db.select().from(gameHotspots).where(eq(gameHotspots.gameId, game.id))
+  ).filter((b) => b.kind !== 'airdrop');
   const placeName = (id: number) => bars.find((b) => b.id === id)?.name ?? 'a point of interest';
 
   const recap: Recap = computeRecap({

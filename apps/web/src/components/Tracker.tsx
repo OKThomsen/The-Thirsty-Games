@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { timeAgo } from '../format';
+import type { PlaceKind } from '@thirsty/core';
+import { placeIcon, timeAgo } from '../format';
 import type { MyGame } from '../types';
 import { Avatar } from './AvatarPicker';
 
@@ -84,7 +85,7 @@ export function RadioPicker({
   onPick,
   onCancel,
 }: {
-  places: { id: number; name: string; kind: 'bar' | 'poi'; ruined: boolean }[];
+  places: { id: number; name: string; kind: PlaceKind; ruined: boolean }[];
   busy: boolean;
   error: string | null;
   onPick: (hotspotId: number) => void;
@@ -107,7 +108,7 @@ export function RadioPicker({
           <option value="">Choose a place…</option>
           {choices.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.kind === 'poi' ? '📸' : '🍺'} {p.name}
+              {placeIcon(p.kind)} {p.name}
             </option>
           ))}
         </select>

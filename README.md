@@ -103,7 +103,7 @@ volume (`avatars/`) and only shown to people who are logged in.
 In the arena editor, **🎲 Item chances for random loot** sets how likely each item is when a
 random item is rolled, separately for bars and points of interest (a weight per item; 0 = never;
 the share is shown as a percentage). A game copies them from its arena, and **🎲 Item chances** on
-the game page changes them at any time, also mid-game: new places and airdrops roll with the new
+the game page changes them at any time, also mid-game: new places, restocks and airdrops roll with the new
 chances, items already lying somewhere stay.
 
 On the gamemaster's map and on `/live`, every place shows **📦 +N**: how many items lie there.
@@ -125,7 +125,7 @@ gamemaster sees "📡 tracking …" on the game page.
 ## Photos at bars and points of interest
 
 Arriving at a bar, a player is asked for a photo with a drink in their hand before the loot
-opens (nothing checks it). They are asked again only if the place was restocked (an airdrop, or
+opens (nothing checks it). They are asked again only if the place was restocked (by the gamemaster's restock tool, or
 the gamemaster adding items) since their last photo there **and** they left and came back.
 Tapping a place on the map shows its photo task; a point of interest's task only shows to
 players standing there. Every photo is kept.
@@ -156,6 +156,16 @@ rename it, change its task, radius or items, or delete it (with the photos taken
 a place, order an **✈ airstrike** (delay 0 lands at once): everyone standing there loses HP, its
 items are destroyed and it becomes "Ruin of …", a place that no longer holds anything. Deaths stay
 secret until the fallen are announced.
+
+## Airdrops
+
+**📦 Airdrop** on the game page: click the map where it should land, set the minutes until then and
+how many random items it holds. Everyone sees the spot with a countdown at once. After it lands, a
+photo or video taken within 6 m (plus up to 10 m for inaccurate GPS) opens it for that player.
+Two minutes after the last item is taken it disappears from the map; its photos are kept. It can be
+called off before it lands. Items roll with the chances for points of interest.
+
+**🔄 Restock bars** adds random items at the bars instead.
 
 ## Crowded maps
 

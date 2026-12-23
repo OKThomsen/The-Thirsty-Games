@@ -1,12 +1,18 @@
 import {
+  AIRDROP_DELAY_MIN,
+  AIRDROP_ITEMS,
+  AIRDROP_RADIUS_M,
   DEFAULT_WEAPON,
   districtNames,
   HAZARD_DAMAGE,
   HAZARD_DELAY_MIN,
   HAZARD_INTERVAL_S,
   intervalText,
+  MAX_AIRDROP_DELAY_MIN,
+  MAX_AIRDROP_ITEMS,
   MAX_HAZARD_DELAY_MIN,
   ITEMS,
+  type LatLng,
   type Circle as ZoneCircle,
   type LootChances,
 } from '@thirsty/core';
@@ -22,10 +28,116 @@ export type GameAction = (
   options?: { onSuccess?: () => void },
 ) => void;
 
-/** Restock bars: random items dropped at each. Everyone hears where. */
-export function AirdropTool({ state, act }: { state: GameState; act: GameAction }) {
+export interface AirdropDraft {
+  /** Null until the map is clicked. */
+  position: LatLng | null;
+  count: number;
+  delayMin: number;
+}
+
+/** An airdrop on any spot of the map: everyone sees where and when it lands. */
+export function AirdropTool({
+  state,
+  act,
+  draft,
+  setDraft,
+}: {
+  state: GameState;
+  act: GameAction;
+  draft: AirdropDraft | null;
+  setDraft: (draft: AirdropDraft | null) => void;
+}) {
+  const drops = state.hotspots.filter((h) => h.kind === 'airdrop');
+  const now = useNow(drops.some((h) => !h.landed));
+  const inRange = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
+  const ok =
+    draft !== null &&
+    draft.position !== null &&
+    inRange(draft.count, MAX_AIRDROP_ITEMS) &&
+    inRange(draft.delayMin, MAX_AIRDROP_DELAY_MIN);
+  return (
+    <details className="tool">
+      <summary>📦 Airdrop ({drops.length})</summary>
+      <ul className="check-list">
+        {drops.map((h) => (
+          <li key={h.id} className="row spread">
+            <span>
+              {h.landed ? 'Landed' : `Lands in ${clock(Date.parse(h.landsAt!) - now)}`}{' '}
+              <span className="muted small">
+                · {h.stock.length} item{h.stock.length === 1 ? '' : 's'}
+              </span>
+            </span>
+            <button
+              className="ghost small"
+              onClick={() => act({ path: `/hotspots/${h.id}`, method: 'DELETE' })}
+            >
+              {h.landed ? 'Remove' : 'Call off'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {draft === null ? (
+        <button
+          onClick={() =>
+            setDraft({ position: null, count: AIRDROP_ITEMS, delayMin: AIRDROP_DELAY_MIN })
+          }
+        >
+          Send an airdrop…
+        </button>
+      ) : (
+        <div className="stack">
+          <p className="muted small">
+            {draft.position
+              ? 'Click the map again to move it.'
+              : 'Click the map where it should land.'}{' '}
+            Everyone sees the spot and a countdown. A photo within {AIRDROP_RADIUS_M} m opens it;
+            once empty it disappears after 2 minutes.
+          </p>
+          <div className="row">
+            <label>
+              Lands in (min)
+              <input
+                type="number"
+                min={1}
+                max={MAX_AIRDROP_DELAY_MIN}
+                value={draft.delayMin}
+                onChange={(e) => setDraft({ ...draft, delayMin: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Random items
+              <input
+                type="number"
+                min={1}
+                max={MAX_AIRDROP_ITEMS}
+                value={draft.count}
+                onChange={(e) => setDraft({ ...draft, count: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+          <div className="row">
+            <button
+              className="primary"
+              disabled={!ok}
+              onClick={() =>
+                act({ path: '/airdrops', body: draft }, { onSuccess: () => setDraft(null) })
+              }
+            >
+              Send it
+            </button>
+            <button onClick={() => setDraft(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </details>
+  );
+}
+
+/** Restock bars: random items added at each. Everyone hears where. */
+export function RestockTool({ state, act }: { state: GameState; act: GameAction }) {
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [count, setCount] = useState(3);
+  const places = state.hotspots.filter((h) => h.kind !== 'airdrop');
   const toggle = (id: number) => {
     const next = new Set(chosen);
     if (next.has(id)) next.delete(id);
@@ -34,15 +146,15 @@ export function AirdropTool({ state, act }: { state: GameState; act: GameAction 
   };
   const drop = (hotspotIds: number[]) =>
     act(
-      { path: '/airdrop', body: { hotspotIds, count } },
+      { path: '/restock', body: { hotspotIds, count } },
       { onSuccess: () => setChosen(new Set()) },
     );
   return (
     <details className="tool">
-      <summary>📦 Airdrop</summary>
-      <p className="muted small">Drops random items at the bars. Everyone hears where.</p>
+      <summary>🔄 Restock bars</summary>
+      <p className="muted small">Adds random items at the bars. Everyone hears where.</p>
       <ul className="check-list">
-        {state.hotspots
+        {places
           .filter((h) => !h.ruined)
           .map((h) => (
             <li key={h.id}>
@@ -65,12 +177,9 @@ export function AirdropTool({ state, act }: { state: GameState; act: GameAction 
       </label>
       <div className="row">
         <button className="primary" disabled={chosen.size === 0} onClick={() => drop([...chosen])}>
-          Airdrop to {chosen.size} bar{chosen.size === 1 ? '' : 's'}
+          Restock {chosen.size} bar{chosen.size === 1 ? '' : 's'}
         </button>
-        <button
-          onClick={() => drop(state.hotspots.map((h) => h.id))}
-          disabled={state.hotspots.length === 0}
-        >
+        <button onClick={() => drop(places.map((h) => h.id))} disabled={places.length === 0}>
           All bars
         </button>
       </div>

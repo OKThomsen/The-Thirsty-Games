@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { BAR_PHOTO_TASK } from '@thirsty/core';
 import { useRef, useState } from 'react';
-import { errorText } from '../format';
+import { errorText, placeIcon } from '../format';
 import { shrink } from '../image';
 import type { GameHotspot } from '../types';
 import { LootPile } from './BarLoot';
@@ -133,16 +133,20 @@ export function PlaceCard({
   const camera = <CameraButtons hotspotId={place.id} prominent={needed} />;
 
   const poi = place.kind === 'poi';
-  const icon = poi ? '📸' : '🍺';
-  const className = poi ? 'at-poi' : 'at-bar';
+  const airdrop = place.kind === 'airdrop';
+  const icon = placeIcon(place.kind);
+  const className = `at-${place.kind}`;
+  const where = airdrop ? 'You are at the airdrop' : `You are at ${place.name}`;
 
   if (needed) {
     return (
       <section className={`card ${className}`}>
         <h3>
-          {icon} You are at {place.name}
+          {icon} {where}
         </h3>
-        <p className="poi-task">{poi ? place.task : BAR_PHOTO_TASK}</p>
+        <p className="poi-task">
+          {poi ? place.task : airdrop ? 'Take a photo here to open it.' : BAR_PHOTO_TASK}
+        </p>
         {/* A point of interest only gives its task; a bar says whether anything lies here, not what. */}
         {!poi && (
           <p className="muted small">
@@ -150,7 +154,9 @@ export function PlaceCard({
               ? last !== null
                 ? 'New loot has arrived since your last photo here. A photo or a video unlocks it.'
                 : 'Something lies here. A photo or a video unlocks it.'
-              : 'Nothing lies here right now, but the photo still counts.'}
+              : airdrop
+                ? 'It has already been emptied.'
+                : 'Nothing lies here right now, but the photo still counts.'}
           </p>
         )}
         <div className="row">{camera}</div>
@@ -161,8 +167,10 @@ export function PlaceCard({
   return (
     <LootPile
       className={className}
-      title={`${icon} You are at ${place.name}`}
-      empty="Nothing left here. Wait for an airdrop."
+      title={`${icon} ${where}`}
+      empty={
+        airdrop ? 'It is empty, and disappears soon.' : 'Nothing left here. Wait for new supplies.'
+      }
       stock={place.stock}
       items={items}
       busy={busy}

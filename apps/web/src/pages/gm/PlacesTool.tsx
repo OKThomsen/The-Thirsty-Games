@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { placeIcon } from '../../format';
 import type { GameState } from '../../types';
 import type { GameAction } from './GameTools';
 import { ItemListEditor } from './TributeEditor';
@@ -60,7 +61,7 @@ export function PlacesTool({
         <option value="">Choose a place (or click it on the map)…</option>
         {state.hotspots.map((h) => (
           <option key={h.id} value={h.id}>
-            {h.ruined ? '🏚️' : h.kind === 'poi' ? '📸' : '🍺'} {h.name} ({h.stock.length} items)
+            {h.ruined ? '🏚️' : placeIcon(h.kind)} {h.name} ({h.stock.length} items)
           </option>
         ))}
       </select>
@@ -119,7 +120,9 @@ export function PlacesTool({
                   onClick={() => act({ path, method: 'DELETE' }, { onSuccess: () => choose(null) })}
                 >
                   Delete {place.name}
-                  {photos > 0 && ` and its ${photos} photo${photos === 1 ? '' : 's'}`}
+                  {photos > 0 &&
+                    place.kind !== 'airdrop' &&
+                    ` and its ${photos} photo${photos === 1 ? '' : 's'}`}
                 </button>
                 <button className="small" onClick={() => setConfirm(null)}>
                   Cancel

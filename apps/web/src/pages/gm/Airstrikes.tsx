@@ -105,7 +105,7 @@ export function AirstrikeTool({ state, act }: { state: GameState; act: GameActio
         >
           <option value="">Choose a place…</option>
           {state.hotspots
-            .filter((h) => !h.ruined)
+            .filter((h) => !h.ruined && h.kind !== 'airdrop')
             .map((h) => (
               <option key={h.id} value={h.id}>
                 {h.kind === 'poi' ? '📸' : '🍺'} {h.name}

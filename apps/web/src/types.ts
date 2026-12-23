@@ -6,6 +6,7 @@ import type {
   LatLng,
   LootChances,
   Recap,
+  PlaceKind,
   ZoneShrink,
 } from '@thirsty/core';
 
@@ -21,7 +22,10 @@ export interface Position {
 export interface GameHotspot {
   id: number;
   /** A bar, or a point of interest (take a photo there to unlock its items). */
-  kind: 'bar' | 'poi';
+  kind: PlaceKind;
+  /** Airdrops: when it lands; until `landed` it's only a mark on the map. */
+  landsAt: string | null;
+  landed: boolean;
   /** Points of interest: what the photo should show (players see it only when standing there). */
   task: string | null;
   /** Blown up: "Ruin of …", holds nothing. */

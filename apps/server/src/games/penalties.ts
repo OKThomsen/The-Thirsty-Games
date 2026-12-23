@@ -13,6 +13,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
 import { gameEvents, gameHazards, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
+import { AIRDROP_CHECK_MS, moveAirdrops } from './airdrops.js';
 import { releaseExpiredSpoils } from './battles.js';
 import { districtOf, hazardsOf } from './state.js';
 import { bumpStats } from './stats.js';
@@ -108,7 +109,13 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
       .then((gameIds) => gameIds.forEach((id) => hub.gameChanged(id)))
       .catch((error: unknown) => log.error(error, 'Releasing loot failed'));
   }, PENALTY_CHECK_MS);
-  return () => clearInterval(timer);
+  const airdrops = setInterval(() => {
+    moveAirdrops(db, hub).catch((error: unknown) => log.error(error, 'Moving airdrops failed'));
+  }, AIRDROP_CHECK_MS);
+  return () => {
+    clearInterval(timer);
+    clearInterval(airdrops);
+  };
 }
 
 /** Hazards whose warning time is up take effect: everyone hears of it, and they start to hurt. */

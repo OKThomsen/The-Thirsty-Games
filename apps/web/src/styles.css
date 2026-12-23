@@ -1535,6 +1535,26 @@ button.big {
   border-radius: 10px;
   padding: 0.5rem 0.7rem;
 }
+.pin-airdrop {
+  font-size: 1.7rem;
+  filter: drop-shadow(0 0 6px #ffd23f);
+}
+.pin-airdrop.falling {
+  animation: airdrop-glow 1.6s ease-in-out infinite;
+}
+@keyframes airdrop-glow {
+  50% {
+    filter: drop-shadow(0 0 14px #ffd23f);
+  }
+}
+.strike-label.landing-label span {
+  background: #33290a;
+  border-color: #ffd23f;
+  color: #ffe58a;
+}
+.at-airdrop {
+  border-color: #ffd23f;
+}
 .pin-cache {
   filter: drop-shadow(0 0 4px rgba(217, 166, 46, 0.9));
 }

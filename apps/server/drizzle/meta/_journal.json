@@ -155,6 +155,13 @@
       "when": 1798052642348,
       "tag": "0021_hazard_warning",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798053876213,
+      "tag": "0022_airdrops",
+      "breakpoints": true
     }
   ]
 }

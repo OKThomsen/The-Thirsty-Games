@@ -60,10 +60,11 @@ export async function trackMovement(
       lng: gameHotspots.lng,
       radiusM: gameHotspots.radiusM,
       ruined: gameHotspots.ruined,
+      landed: gameHotspots.landed,
     })
     .from(gameHotspots)
     .where(eq(gameHotspots.gameId, tribute.gameId));
-  const here = places.filter((p) => !p.ruined && atBar(spot, p));
+  const here = places.filter((p) => !p.ruined && p.kind !== 'airdrop' && atBar(spot, p));
   // Only bars count for "bars visited".
   const visited = stats.bars ?? [];
   const fresh = here.filter((p) => p.kind === 'bar' && !visited.includes(p.id)).map((p) => p.id);

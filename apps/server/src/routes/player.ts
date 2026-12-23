@@ -199,7 +199,7 @@ export const playerRoutes: FastifyPluginAsync<{
         // standing there until they have done it (done).
         // Mines and spycams stay hidden, except the ones this tribute planted or (mines) scanned:
         // those show on their map until they go off, like hearing the blast from afar.
-        hotspots: hotspots.map(({ gameId: _, stock, mines, spycams, ...h }) => {
+        hotspots: hotspots.map(({ gameId: _, stock, mines, spycams, emptiedAt: _e, ...h }) => {
           const known = mines.filter(
             (m) => m.tributeId === tribute.id || m.seenBy?.includes(tribute.id),
           );
@@ -214,7 +214,7 @@ export const playerRoutes: FastifyPluginAsync<{
             task: h.kind === 'poi' && here && !done ? h.task : null,
             done,
             ...(unlocked ? { stock } : {}),
-            ...(h.kind === 'bar' && here && !unlocked ? { hasItems: stock.length > 0 } : {}),
+            ...(h.kind !== 'poi' && here && !unlocked ? { hasItems: stock.length > 0 } : {}),
             ...(known.length > 0 ? { mines: known.map((m) => ({ at: m.at })) } : {}),
             ...(mine.length > 0 ? { spycams: mine.map((c) => ({ at: c.at })) } : {}),
           };
@@ -298,6 +298,8 @@ export const playerRoutes: FastifyPluginAsync<{
           lat: gameHotspots.lat,
           lng: gameHotspots.lng,
           radiusM: gameHotspots.radiusM,
+          kind: gameHotspots.kind,
+          landed: gameHotspots.landed,
         })
         .from(gameHotspots)
         .where(eq(gameHotspots.gameId, game.id));
@@ -560,6 +562,7 @@ export const playerRoutes: FastifyPluginAsync<{
         if (!bar) return { error: 'not_found' } as const;
         const where = barCheck(tribute, bar);
         if (where) return { error: where } as const;
+        if (bar.kind === 'airdrop') return { error: 'not_a_bar' } as const;
         const now = new Date();
         await tx.update(tributes).set({ items }).where(eq(tributes.id, tribute.id));
         await plantAt(tx, bar, item === MINE ? 'mines' : 'spycams', tribute.id, now);
@@ -638,7 +641,14 @@ export const playerRoutes: FastifyPluginAsync<{
           pile = bar.stock;
           touched = bar;
           save = (stock) =>
-            tx.update(gameHotspots).set({ stock }).where(eq(gameHotspots.id, bar.id));
+            tx
+              .update(gameHotspots)
+              .set({
+                stock,
+                // An empty airdrop disappears a little later (moveAirdrops).
+                emptiedAt: bar.kind === 'airdrop' && stock.length === 0 ? new Date() : null,
+              })
+              .where(eq(gameHotspots.id, bar.id));
         } else if (cacheId !== undefined) {
           const [cache] = await tx
             .select()
@@ -773,6 +783,14 @@ export const playerRoutes: FastifyPluginAsync<{
     if (size === 'too_large') return reply.code(413).send({ error: 'too_large' });
     if (size === 'empty') return reply.code(400).send({ error: 'empty' });
     const district = districtOf(game, tribute);
+    // An emptied airdrop can disappear during a slow upload: the photo is kept without a place.
+    if (place?.kind === 'airdrop') {
+      const [still] = await db
+        .select({ id: gameHotspots.id })
+        .from(gameHotspots)
+        .where(eq(gameHotspots.id, place.id));
+      if (!still) place = null;
+    }
     const [photo] = await db
       .insert(gamePhotos)
       .values({

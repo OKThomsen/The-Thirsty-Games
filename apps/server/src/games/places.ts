@@ -2,6 +2,7 @@ import {
   CACHE_MERGE_M,
   CACHE_VISIBLE_M,
   distanceM,
+  atPlace,
   TRADE_DISTANCE_M,
   type LatLng,
 } from '@thirsty/core';
@@ -18,8 +19,6 @@ type Spot = LatLng & { accuracyM?: number | null };
 
 /** A position must be this fresh to count for being at a bar or a cache. */
 export const AT_PLACE_FRESH_MS = 2 * 60 * 1000;
-/** GPS inside bars is poor: allow up to this much of the reported inaccuracy on top of the radius. */
-const BAR_ACCURACY_ALLOWANCE_M = 30;
 /** Caches are outdoors, and small: less slack. */
 const CACHE_ACCURACY_ALLOWANCE_M = 10;
 /** Trades happen inside bars too: the two phones' inaccuracy together counts up to this. */
@@ -35,8 +34,11 @@ export function freshPosition(t: Tribute, now = Date.now()) {
   return position && now - Date.parse(position.seenAt) <= AT_PLACE_FRESH_MS ? position : null;
 }
 
-export const atBar = (spot: Spot, bar: Pick<Hotspot, 'lat' | 'lng' | 'radiusM'>) =>
-  distanceM(spot, bar) <= bar.radiusM + Math.min(spot.accuracyM ?? 0, BAR_ACCURACY_ALLOWANCE_M);
+/** Whether a spot is at a place. An airdrop still in the air isn't one yet. */
+export const atBar = (
+  spot: Spot,
+  bar: Pick<Hotspot, 'lat' | 'lng' | 'radiusM' | 'kind' | 'landed'>,
+) => bar.landed && atPlace(spot, bar);
 
 export const nearCache = (spot: Spot, cache: LatLng) =>
   distanceM(spot, cache) <=
@@ -65,8 +67,9 @@ export function tradeDistanceCheck(
 export function barCheck(
   tribute: Tribute,
   bar: Hotspot,
-): 'ruined' | 'no_position' | 'not_at_bar' | null {
+): 'ruined' | 'not_landed' | 'no_position' | 'not_at_bar' | null {
   if (bar.ruined) return 'ruined';
+  if (!bar.landed) return 'not_landed';
   const position = freshPosition(tribute);
   if (!position) return 'no_position';
   return atBar(position, bar) ? null : 'not_at_bar';
@@ -94,7 +97,8 @@ export async function leaveItems(
 ): Promise<{ bar: string; barId: number } | { cache: number } | null> {
   if (items.length === 0) return null;
   const bars = await tx.select().from(gameHotspots).where(eq(gameHotspots.gameId, gameId));
-  const bar = bars.find((b) => !b.ruined && atBar(spot, b));
+  // Not in an airdrop: that only empties.
+  const bar = bars.find((b) => !b.ruined && b.kind !== 'airdrop' && atBar(spot, b));
   const add = JSON.stringify(items);
   if (bar) {
     await tx

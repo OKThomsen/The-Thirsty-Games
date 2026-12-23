@@ -149,9 +149,14 @@ export const gameHotspots = pgTable(
     /** Item keys lying at the bar: players at the bar see them and take what they can carry. */
     stock: jsonb('stock').$type<string[]>().notNull().default([]),
     /** A bar, or a point of interest (take a photo there to unlock its items). */
-    kind: text('kind', { enum: ['bar', 'poi'] })
+    kind: text('kind', { enum: ['bar', 'poi', 'airdrop'] })
       .notNull()
       .default('bar'),
+    /** Airdrops: when it lands. Until `landed` it's only a mark on the map. */
+    landsAt: timestamp('lands_at', { withTimezone: true }),
+    landed: boolean('landed').notNull().default(true),
+    /** Airdrops: when the last item was taken; soon after it disappears. */
+    emptiedAt: timestamp('emptied_at', { withTimezone: true }),
     /** Points of interest: what the photo should show. */
     task: text('task'),
     /** When items were last added (airdrop, gamemaker): players coming back are asked for a new photo. */
