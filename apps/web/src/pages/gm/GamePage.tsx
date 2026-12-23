@@ -319,7 +319,8 @@ export function GamePage() {
                 {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
                 <p className="muted small">
                   Players see the new zone right away. After {shrinkDelay} min it closes in over{' '}
-                  {shrinkDuration} min. Anyone outside the closing edge loses {ZONE_DAMAGE} HP every {ZONE_INTERVAL_S} s.
+                  {shrinkDuration} min. Anyone outside the closing edge loses {ZONE_DAMAGE} HP every{' '}
+                  {ZONE_INTERVAL_S} s.
                 </p>
               </>
             )}
