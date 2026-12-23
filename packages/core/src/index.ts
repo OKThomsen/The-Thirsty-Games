@@ -9,3 +9,4 @@ export * from './battle.js';
 export * from './recap.js';
 export * from './districts.js';
 export * from './replay.js';
+export * from './owntracks.js';
