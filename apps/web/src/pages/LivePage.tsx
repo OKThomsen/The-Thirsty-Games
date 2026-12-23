@@ -151,6 +151,7 @@ export function LivePage() {
         <BaseMap className="map live-map">
           <FollowZone
             zone={liveZone.current ?? game.zone}
+            next={game.zoneShrink?.target}
             recenter={recenter}
             insetLeft={LEFT_PANEL_PX}
           />
@@ -197,20 +198,20 @@ export function LivePage() {
             {showPositions ? 'Hide positions' : 'Show positions'}
           </button>
         </div>
-        <aside className="live-corner">
-          {game.battles.some((x) => x.status !== 'ended') && (
-            <div className="live-battles">
-              <h3>⚔ Battles</h3>
-              <BattleList battles={game.battles} finished={0} />
-            </div>
-          )}
-          <div className="live-news">
-            <h3>News</h3>
-            <News news={publicNews} limit={5} />
-          </div>
+        {game.battles.some((x) => x.status !== 'ended') && (
+          <aside className="live-corner">
+            <h3>⚔ Battles</h3>
+            <BattleList battles={game.battles} finished={0} />
+          </aside>
+        )}
+      </div>
+      <div className="live-bottom">
+        <LiveStrip items={media} />
+        <aside className="live-news">
+          <h3>News</h3>
+          <News news={publicNews} limit={5} />
         </aside>
       </div>
-      <LiveStrip items={media} />
       <LiveShowcase
         items={media}
         feature={

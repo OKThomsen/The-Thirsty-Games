@@ -431,7 +431,7 @@ select:focus {
 }
 
 /* Live (flatscreen) */
-/* /live: map top left, the latest uploads under it, the current one on the right. */
+/* /live: map top left, the latest uploads and the news under it, the current upload on the right. */
 .live {
   height: 100vh;
   display: grid;
@@ -445,7 +445,7 @@ select:focus {
 .live-map {
   height: 100%;
 }
-/* Panels over the /live map: tributes on the left, tools top right, news bottom right. */
+/* Panels over the /live map: tributes on the left, tools top right, battles bottom right. */
 .live-left,
 .live-corner {
   position: absolute;
@@ -602,15 +602,10 @@ select:focus {
   max-height: calc(100% - 4rem);
   padding: 0.7rem;
   overflow: hidden;
-  display: grid;
-  gap: 0.7rem;
 }
 .live-corner h3 {
   margin: 0 0 0.4rem;
   font-size: 0.95rem;
-}
-.live-corner .news li {
-  font-size: 0.8rem;
 }
 /* The zoom buttons would sit under the tribute panel; the wheel still zooms. */
 .live-map .leaflet-control-zoom {
@@ -986,14 +981,45 @@ details.tool label {
   position: relative;
   min-height: 0;
 }
-.live-strip {
+/* The row under the map: uploads, and the news beside them so it never covers the map. */
+.live-bottom {
   grid-area: strip;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+/* Newest on top; what doesn't fit fades out at the bottom. */
+.live-news {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.5rem 0.75rem 0;
+  border-left: 1px solid var(--line);
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
+}
+.live-news h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+}
+.live-news .news {
+  gap: 0.25rem;
+}
+.live-news .news li {
+  padding: 0;
+  background: none;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+.live-news .news li:not(:first-child) {
+  opacity: 0.7;
+}
+.live-strip {
   display: flex;
   gap: 0.5rem;
   padding: 0.5rem;
   overflow: hidden;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
 }
 .live-strip figure {
   position: relative;

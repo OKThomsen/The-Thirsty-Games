@@ -19,6 +19,12 @@ const ICON: Record<GameEvent['kind'], string> = {
   scanner: '🔍',
 };
 
+/** The message without the icon it opens with, when that's the one already shown beside it. */
+function withoutIcon(event: GameEvent) {
+  const icon = `${ICON[event.kind]} `;
+  return event.message?.startsWith(icon) ? event.message.slice(icon.length) : event.message;
+}
+
 /** A news feed, newest first. `names` labels private news with whose it is (gamemaster view). */
 export function News({
   news,
@@ -44,7 +50,7 @@ export function News({
             {names && e.tributeId !== null && (
               <strong>To {names.get(e.tributeId) ?? 'a tribute'}: </strong>
             )}
-            {e.message?.replace(/^(📦|🪂|☣) /u, '')}
+            {withoutIcon(e)}
             <span className="muted small"> · {timeAgo(e.createdAt)}</span>
           </span>
         </li>
