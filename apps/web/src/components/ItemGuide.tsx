@@ -79,7 +79,7 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
         key: 'hazard',
         icon: '☣',
         name: 'Hazard zones',
-        text: 'The Gamemakers can poison any part of the city. Inside one you lose HP every few minutes until you get out.',
+        text: 'The Gamemakers can poison any part of the city, even a whole district. Inside one you keep losing HP every few seconds until you get out.',
       },
       {
         key: 'airstrike',

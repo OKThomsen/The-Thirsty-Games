@@ -261,7 +261,7 @@ export const gameEvents = pgTable(
   (t) => [index('game_events_game').on(t.gameId)],
 );
 
-/** A danger zone the gamemaster places: hurts tributes inside it every `intervalMin` minutes. */
+/** A danger zone the gamemaster places: hurts tributes inside it every `intervalS` seconds. */
 export const gameHazards = pgTable(
   'game_hazards',
   {
@@ -270,9 +270,12 @@ export const gameHazards = pgTable(
       .notNull()
       .references(() => games.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    area: jsonb('area').$type<Circle>().notNull(),
+    /** A circle, or null when it fills a whole district. */
+    area: jsonb('area').$type<Circle>(),
+    /** The name of the district it fills (one of the game's districts). */
+    district: text('district'),
     damage: integer('damage').notNull(),
-    intervalMin: integer('interval_min').notNull(),
+    intervalS: integer('interval_s').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_hazards_game').on(t.gameId)],

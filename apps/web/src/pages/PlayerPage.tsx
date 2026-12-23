@@ -6,6 +6,8 @@ import {
   districtAt,
   inSlot,
   insideCircle,
+  insideHazard,
+  intervalText,
   slotOf,
   ZONE_DAMAGE,
   ZONE_INTERVAL_S,
@@ -358,8 +360,10 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   const outside = me.position && !insideCircle(me.position, zone);
   const outsideNext =
     me.position && game.zoneShrink && !insideCircle(me.position, game.zoneShrink.target);
+  // The district the player is in (photos are tagged with it on the server too).
+  const district = me.position ? districtAt(game.startZone, game.districts, me.position) : null;
   const inHazards = me.position
-    ? game.hazards.filter((h) => insideCircle(me.position!, h.area))
+    ? game.hazards.filter((h) => insideHazard(h, me.position!, district))
     : [];
   const allowance = Math.min(me.position?.accuracyM ?? 0, 30);
   const atBar =
@@ -367,8 +371,6 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
       ? game.hotspots.find((h) => !h.ruined && distanceM(me.position!, h) <= h.radiusM + allowance)
       : undefined;
   const photoNeeded = atBar !== undefined && (data.photoNeeded?.includes(atBar.id) ?? false);
-  // The district the player is in (photos are tagged with it on the server too).
-  const district = me.position ? districtAt(game.startZone, game.districts, me.position) : null;
   const pendingSwaps = me.pendingItem ? [...new Set(inSlot(me.items, slotOf(me.pendingItem)))] : [];
   const gpsTrouble = me.alive && game.status !== 'finished' && !test.active && !gps.ok;
   // What the last action did: on the open sheet, or over the map.
@@ -438,7 +440,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
         <DistrictLayer area={game.startZone} districts={game.districts} />
         <Zone zone={zone} />
         <NextZone shrink={game.zoneShrink} />
-        <Hazards hazards={game.hazards} />
+        <Hazards hazards={game.hazards} area={game.startZone} districts={game.districts} />
         <Cornucopia position={game.cornucopia} />
         <Bars hotspots={game.hotspots} />
         <Caches caches={game.caches} />
@@ -506,7 +508,8 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
           {playing &&
             inHazards.map((h) => (
               <p key={h.id} className="warning hazard">
-                ☣ You are in the {h.name}: {h.damage} HP every {h.intervalMin} min. Get out!
+                ☣ You are in the {h.name}: −{h.damage} HP every {intervalText(h.intervalS)}. Get
+                out!
               </p>
             ))}
           {(data.airstrikes ?? []).map((s) => {

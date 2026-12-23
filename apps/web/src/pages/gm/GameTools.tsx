@@ -1,4 +1,13 @@
-import { DEFAULT_WEAPON, ITEMS, type Circle as ZoneCircle, type LootChances } from '@thirsty/core';
+import {
+  DEFAULT_WEAPON,
+  districtNames,
+  HAZARD_DAMAGE,
+  HAZARD_INTERVAL_S,
+  intervalText,
+  ITEMS,
+  type Circle as ZoneCircle,
+  type LootChances,
+} from '@thirsty/core';
 import { useState } from 'react';
 import { LootChancesPanel } from '../../components/LootChancesPanel';
 import type { GameState } from '../../types';
@@ -133,12 +142,16 @@ const HAZARD_PRESETS = [
 
 export interface HazardDraft {
   name: string;
+  /** Whether it goes in the circle or fills the district. */
+  target: 'circle' | 'district';
   area: ZoneCircle;
+  /** Null until one is picked. */
+  district: string | null;
   damage: number;
-  intervalMin: number;
+  intervalS: number;
 }
 
-/** Place a hazard by clicking the map (or around a bar), and clear existing ones. */
+/** Place a hazard by clicking the map: around a spot or a bar, or over a whole district. */
 export function HazardTool({
   state,
   act,
@@ -150,13 +163,20 @@ export function HazardTool({
   draft: HazardDraft | null;
   setDraft: (draft: HazardDraft | null) => void;
 }) {
+  const districts = districtNames(state.startZone, state.districts);
   const start = () =>
     setDraft({
       name: HAZARD_PRESETS[0]!,
+      target: 'circle',
+      district: null,
       area: { center: state.zone.center, radiusM: 80 },
-      damage: 1,
-      intervalMin: 5,
+      damage: HAZARD_DAMAGE,
+      intervalS: HAZARD_INTERVAL_S,
     });
+  const stepOk =
+    draft !== null &&
+    draft.intervalS >= HAZARD_INTERVAL_S &&
+    draft.intervalS % HAZARD_INTERVAL_S === 0;
   return (
     <details className="tool">
       <summary>☣ Hazards ({state.hazards.length})</summary>
@@ -166,7 +186,8 @@ export function HazardTool({
             <span>
               {h.name}{' '}
               <span className="muted small">
-                · {h.damage} HP / {h.intervalMin} min · {Math.round(h.area.radiusM)} m
+                · {h.damage} HP every {intervalText(h.intervalS)} ·{' '}
+                {h.area ? `${Math.round(h.area.radiusM)} m` : `all of ${h.district}`}
               </span>
             </span>
             <button
@@ -182,28 +203,63 @@ export function HazardTool({
         <button onClick={start}>Place a hazard…</button>
       ) : (
         <div className="stack">
-          <p className="muted small">Click the map to place it, or put it on a bar:</p>
-          <select
-            value=""
-            onChange={(e) => {
-              const bar = state.hotspots.find((h) => h.id === Number(e.target.value));
-              if (bar)
-                setDraft({
-                  ...draft,
-                  area: {
-                    center: { lat: bar.lat, lng: bar.lng },
-                    radiusM: Math.max(draft.area.radiusM, bar.radiusM * 1.5),
-                  },
-                });
-            }}
-          >
-            <option value="">Put it on a bar…</option>
-            {state.hotspots.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
+          {districts.length > 0 && (
+            <div className="row">
+              <button
+                className={`small ${draft.target === 'circle' ? 'primary' : ''}`}
+                onClick={() => setDraft({ ...draft, target: 'circle' })}
+              >
+                ◯ Circle
+              </button>
+              <button
+                className={`small ${draft.target === 'district' ? 'primary' : ''}`}
+                onClick={() => setDraft({ ...draft, target: 'district' })}
+              >
+                🗺️ Whole district
+              </button>
+            </div>
+          )}
+          {draft.target === 'district' ? (
+            <>
+              <p className="muted small">Click a district on the map, or pick it here:</p>
+              <select
+                value={draft.district ?? ''}
+                onChange={(e) => setDraft({ ...draft, district: e.target.value || null })}
+              >
+                <option value="">Which district…</option>
+                {districts.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <>
+              <p className="muted small">Click the map to place it, or put it on a bar:</p>
+              <select
+                value=""
+                onChange={(e) => {
+                  const bar = state.hotspots.find((h) => h.id === Number(e.target.value));
+                  if (bar)
+                    setDraft({
+                      ...draft,
+                      area: {
+                        center: { lat: bar.lat, lng: bar.lng },
+                        radiusM: Math.max(draft.area.radiusM, bar.radiusM * 1.5),
+                      },
+                    });
+                }}
+              >
+                <option value="">Put it on a bar…</option>
+                {state.hotspots.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <input
             list="hazard-presets"
             value={draft.name}
@@ -214,19 +270,21 @@ export function HazardTool({
               <option key={p} value={p} />
             ))}
           </datalist>
-          <label>
-            Radius: {Math.round(draft.area.radiusM)} m
-            <input
-              type="range"
-              min={20}
-              max={600}
-              step={10}
-              value={draft.area.radiusM}
-              onChange={(e) =>
-                setDraft({ ...draft, area: { ...draft.area, radiusM: Number(e.target.value) } })
-              }
-            />
-          </label>
+          {draft.target === 'circle' && (
+            <label>
+              Radius: {Math.round(draft.area.radiusM)} m
+              <input
+                type="range"
+                min={20}
+                max={600}
+                step={10}
+                value={draft.area.radiusM}
+                onChange={(e) =>
+                  setDraft({ ...draft, area: { ...draft.area, radiusM: Number(e.target.value) } })
+                }
+              />
+            </label>
+          )}
           <div className="row">
             <label>
               Damage
@@ -239,30 +297,40 @@ export function HazardTool({
               />
             </label>
             <label>
-              Every (min)
+              Every (seconds)
               <input
                 type="number"
-                min={1}
-                max={60}
-                value={draft.intervalMin}
-                onChange={(e) => setDraft({ ...draft, intervalMin: Number(e.target.value) })}
+                min={HAZARD_INTERVAL_S}
+                max={3600}
+                step={HAZARD_INTERVAL_S}
+                value={draft.intervalS}
+                onChange={(e) => setDraft({ ...draft, intervalS: Number(e.target.value) })}
               />
             </label>
           </div>
           <p className="muted small">
-            Tributes inside get {draft.intervalMin} min to escape before the first hit.
+            Tributes inside get {draft.intervalS} seconds to escape before the first hit.
+            {!stepOk && ` The time must be in steps of ${HAZARD_INTERVAL_S} seconds.`}
           </p>
           <div className="row">
             <button
               className="primary"
-              disabled={!draft.name.trim()}
+              disabled={
+                !draft.name.trim() ||
+                !stepOk ||
+                (draft.target === 'district' && draft.district === null)
+              }
               onClick={() =>
                 act(
                   {
                     path: '/hazards',
                     body: {
-                      ...draft,
-                      area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) },
+                      name: draft.name,
+                      damage: draft.damage,
+                      intervalS: draft.intervalS,
+                      ...(draft.target === 'district'
+                        ? { district: draft.district }
+                        : { area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) } }),
                     },
                   },
                   { onSuccess: () => setDraft(null) },

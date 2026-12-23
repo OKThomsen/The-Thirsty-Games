@@ -1,12 +1,12 @@
 import {
   duePenalties,
   hazardKey,
-  justLeftZone,
+  intervalText,
+  recordHits,
   zoneAt,
   ZONE_DAMAGE,
   ZONE_INTERVAL_S,
   type Death,
-  type PenaltyLog,
 } from '@thirsty/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
@@ -14,7 +14,7 @@ import type { Database } from '../db/client.js';
 import { gameEvents, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
 import { releaseExpiredSpoils } from './battles.js';
-import { hazardsOf } from './state.js';
+import { districtOf, hazardsOf } from './state.js';
 import { bumpStats } from './stats.js';
 import { landDueAirstrikes } from './strikes.js';
 
@@ -32,6 +32,7 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
     const game = await advanceZone(db, hub, found, now);
     const zone = zoneAt(game.zone, game.zoneShrink, now.getTime());
     const hazards = await hazardsOf(db, game.id);
+    const needDistricts = hazards.some((h) => h.district !== null);
     const alive = await db
       .select()
       .from(tributes)
@@ -42,11 +43,17 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
         t.lastLat !== null && t.lastLng !== null && t.lastSeenAt
           ? { lat: t.lastLat, lng: t.lastLng, seenAt: t.lastSeenAt }
           : null;
-      const penalties = duePenalties(position, zone, hazards, t.penaltyLog, now);
+      const penalties = duePenalties(
+        position,
+        zone,
+        hazards,
+        t.penaltyLog,
+        now,
+        needDistricts ? districtOf(game, t) : null,
+      );
       if (penalties.length === 0) continue;
       const damage = penalties.reduce((sum, p) => sum + p.damage, 0);
-      const log: PenaltyLog = { ...t.penaltyLog };
-      for (const p of penalties) log[p.key] = now.toISOString();
+      const log = recordHits(t.penaltyLog, penalties, now);
       const hp = Math.max(0, t.hp - damage);
       const zoneDamage = penalties
         .filter((p) => p.key === 'zone')
@@ -64,8 +71,8 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
             ...(hp === 0 ? { alive: false, diedAt: now, death } : {}),
           })
           .where(and(eq(tributes.id, t.id), eq(tributes.alive, true)));
-        // The zone hurts every few seconds: tell them once each time they go outside.
-        const told = penalties.filter((p) => p.key !== 'zone' || justLeftZone(t.penaltyLog, now));
+        // These hurt every few seconds: tell them once each time they walk into it.
+        const told = penalties.filter((p) => p.first);
         if (told.length === 0) return;
         await tx.insert(gameEvents).values(
           told.map((p) => ({
@@ -75,7 +82,9 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
             message:
               p.key === 'zone'
                 ? `You are outside the arena and lose ${ZONE_DAMAGE} HP every ${ZONE_INTERVAL_S} seconds. Get back inside!`
-                : `${p.label} hit you for ${p.damage} HP.`,
+                : `You are in the ${p.label} and lose ${p.damage} HP every ${intervalText(
+                    hazards.find((h) => hazardKey(h.id) === p.key)!.intervalS,
+                  )}. Get out!`,
           })),
         );
       });

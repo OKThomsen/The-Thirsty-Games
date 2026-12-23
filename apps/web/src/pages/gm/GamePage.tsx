@@ -1,5 +1,6 @@
 import {
   canShrinkTo,
+  districtAt,
   MIN_ZONE_RADIUS_M,
   TRACKER,
   ZONE_DAMAGE,
@@ -505,15 +506,35 @@ export function GamePage() {
         {newZone && <MapClick onClick={(center) => setNewZone({ ...newZone, center })} />}
         {hazard && (
           <MapClick
-            onClick={(center) => setHazard({ ...hazard, area: { ...hazard.area, center } })}
+            onClick={(spot) =>
+              setHazard(
+                hazard.target === 'circle'
+                  ? { ...hazard, area: { ...hazard.area, center: spot } }
+                  : {
+                      ...hazard,
+                      district:
+                        districtAt(state.startZone, state.districts, spot) ?? hazard.district,
+                    },
+              )
+            }
           />
         )}
-        <Hazards hazards={state.hazards} />
+        <Hazards hazards={state.hazards} area={state.startZone} districts={state.districts} />
         {hazard && (
-          <Circle
-            center={hazard.area.center}
-            radius={hazard.area.radiusM}
-            pathOptions={{ color: '#c58bff', weight: 2, dashArray: '6 6', fillOpacity: 0.15 }}
+          <Hazards
+            draft
+            hazards={[
+              {
+                id: 0,
+                name: hazard.name,
+                damage: hazard.damage,
+                intervalS: hazard.intervalS,
+                area: hazard.target === 'circle' ? hazard.area : null,
+                district: hazard.target === 'district' ? hazard.district : null,
+              },
+            ]}
+            area={state.startZone}
+            districts={state.districts}
           />
         )}
         <DistrictLayer area={state.startZone} districts={state.districts} />

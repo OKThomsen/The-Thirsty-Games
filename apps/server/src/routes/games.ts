@@ -2,6 +2,9 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   canShrinkTo,
+  districtNames,
+  HAZARD_INTERVAL_S,
+  intervalText,
   distanceM,
   giveItem,
   rollItems,
@@ -40,7 +43,7 @@ import {
 } from '../db/schema.js';
 import { act } from '../games/battles.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
-import { gameState, liveGameId, positionOf } from '../games/state.js';
+import { hazardsOf, gameState, liveGameId, positionOf } from '../games/state.js';
 import { trackMovement } from '../games/stats.js';
 import { lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
@@ -1152,7 +1155,7 @@ export const gameRoutes: FastifyPluginAsync<{
     { schema: { params: idParams } },
     async (request, reply) => {
       const [game] = await db
-        .select({ arenaId: games.arenaId })
+        .select({ arenaId: games.arenaId, startZone: games.startZone, zone: games.zone })
         .from(games)
         .where(eq(games.id, request.params.id));
       if (!game) return reply.code(404).send({ error: 'not_found' });
@@ -1168,6 +1171,17 @@ export const gameRoutes: FastifyPluginAsync<{
         .update(games)
         .set({ districts: arena.districts })
         .where(eq(games.id, request.params.id));
+      // A hazard filling a district that no longer exists would hurt nobody: clear it.
+      const names = districtNames(game.startZone ?? game.zone, arena.districts);
+      for (const h of await hazardsOf(db, request.params.id)) {
+        if (h.district === null || names.includes(h.district)) continue;
+        await db.delete(gameHazards).where(eq(gameHazards.id, h.id));
+        await db.insert(gameEvents).values({
+          gameId: request.params.id,
+          kind: 'hazard',
+          message: `The ${h.name} has cleared.`,
+        });
+      }
       hub.gameChanged(request.params.id);
       return { districts: arena.districts };
     },
@@ -1222,10 +1236,13 @@ export const gameRoutes: FastifyPluginAsync<{
     },
   );
 
-  /** Places a hazard. Tributes inside get one interval to escape before it first hurts. */
+  /**
+   * Places a hazard: a circle (`area`) or a whole `district`, exactly one of them. Tributes inside
+   * get one interval to escape before it first hurts.
+   */
   app.post<{
     Params: { id: number };
-    Body: { name: string; area: Circle; damage: number; intervalMin: number };
+    Body: { name: string; area?: Circle; district?: string; damage: number; intervalS: number };
   }>(
     '/games/:id/hazards',
     {
@@ -1233,13 +1250,20 @@ export const gameRoutes: FastifyPluginAsync<{
         params: idParams,
         body: {
           type: 'object',
-          required: ['name', 'area', 'damage', 'intervalMin'],
+          required: ['name', 'damage', 'intervalS'],
           additionalProperties: false,
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 60 },
             area: circleSchema,
+            district: { type: 'string', minLength: 1, maxLength: 200 },
             damage: { type: 'integer', minimum: 1, maximum: 10 },
-            intervalMin: { type: 'integer', minimum: 1, maximum: 60 },
+            // The server checks this often, so other steps couldn't be kept.
+            intervalS: {
+              type: 'integer',
+              minimum: HAZARD_INTERVAL_S,
+              maximum: 3600,
+              multipleOf: HAZARD_INTERVAL_S,
+            },
           },
         },
       },
@@ -1248,17 +1272,25 @@ export const gameRoutes: FastifyPluginAsync<{
       const gameId = request.params.id;
       const game = await runningGame(gameId, reply);
       if (!game) return;
-      const { name, area, damage, intervalMin } = request.body;
+      const { name, area = null, district = null, damage, intervalS } = request.body;
+      if ((area === null) === (district === null))
+        return reply.code(400).send({ error: 'bad_request' });
+      if (
+        district !== null &&
+        !districtNames(game.startZone ?? game.zone, game.districts).includes(district)
+      )
+        return reply.code(404).send({ error: 'no_district' });
       const [hazard] = await db
         .insert(gameHazards)
-        .values({ gameId, name: name.trim(), area, damage, intervalMin })
+        .values({ gameId, name: name.trim(), area, district, damage, intervalS })
         .returning();
       await startGrace(db, gameId, hazard!.id);
-      const near = await nearestBar(gameId, area);
+      const near = area && (await nearestBar(gameId, area));
+      const where = district !== null ? ` fills all of ${district}` : near ? ` near ${near}` : '';
       await db.insert(gameEvents).values({
         gameId,
         kind: 'hazard',
-        message: `☣ ${hazard!.name}${near ? ` near ${near}` : ''}! It costs ${damage} HP every ${intervalMin} min inside it.`,
+        message: `☣ ${hazard!.name}${where}! It costs ${damage} HP every ${intervalText(intervalS)} inside it.`,
       });
       hub.gameChanged(gameId);
       return reply.code(201).send({ id: hazard!.id });

@@ -1,0 +1,1 @@
+ALTER TABLE "game_hazards" DROP COLUMN "interval_min";

@@ -134,6 +134,20 @@
       "when": 1797860908320,
       "tag": "0018_districts",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798052195767,
+      "tag": "0019_hazard_seconds",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798052200947,
+      "tag": "0020_hazard_minutes_gone",
+      "breakpoints": true
     }
   ]
 }

@@ -158,7 +158,7 @@ export function LivePage() {
           <DistrictLayer area={game.startZone} districts={game.districts} />
           <Zone zone={liveZone.current ?? game.zone} />
           <NextZone shrink={game.zoneShrink} />
-          <Hazards hazards={game.hazards} />
+          <Hazards hazards={game.hazards} area={game.startZone} districts={game.districts} />
           <Cornucopia position={game.cornucopia} />
           <Bars hotspots={game.hotspots} />
           <AirstrikeTargets

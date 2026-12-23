@@ -19,7 +19,7 @@ import {
   takeItem,
   withoutItem,
 } from './loot.js';
-import { duePenalties, justLeftZone, ZONE_INTERVAL_S } from './penalties.js';
+import { duePenalties, intervalText, recordHits, ZONE_INTERVAL_S } from './penalties.js';
 
 describe('loot', () => {
   it('maps the whole random range onto the table', () => {
@@ -126,13 +126,14 @@ describe('penalties', () => {
     id: 7,
     name: 'Poison fog',
     area: { center: ODENSE, radiusM: 50 },
+    district: null,
     damage: 2,
-    intervalMin: 3,
+    intervalS: 180,
   };
 
   it('hurts tributes outside the zone, once per interval', () => {
     expect(duePenalties(outside, zone, [], {}, now)).toEqual([
-      { key: 'zone', label: 'Outside the arena', damage: 1 },
+      { key: 'zone', label: 'Outside the arena', damage: 1, first: true },
     ]);
     const ago = (s: number) => ({ zone: new Date(now.getTime() - s * 1000).toISOString() });
     expect(duePenalties(outside, zone, [], ago(ZONE_INTERVAL_S - 5), now)).toEqual([]);
@@ -141,11 +142,33 @@ describe('penalties', () => {
     expect(duePenalties(outside, zone, [], ago(ZONE_INTERVAL_S - 0.01), now)).toHaveLength(1);
   });
 
-  it('knows the first zone hit from the next ones in a row', () => {
-    const ago = (s: number) => ({ zone: new Date(now.getTime() - s * 1000).toISOString() });
-    expect(justLeftZone({}, now)).toBe(true);
-    expect(justLeftZone(ago(ZONE_INTERVAL_S), now)).toBe(false);
-    expect(justLeftZone(ago(ZONE_INTERVAL_S * 10), now)).toBe(true);
+  it('knows the first hit from the next ones in a row', () => {
+    const after = (s: number) => new Date(now.getTime() + s * 1000);
+    const seen = (at: Date) => ({ ...outside, seenAt: at });
+    const hits = duePenalties(outside, zone, [], {}, now);
+    const log = recordHits({}, hits, now);
+    const next = (s: number) => duePenalties(seen(after(s)), zone, [], log, after(s))[0]?.first;
+    expect(next(ZONE_INTERVAL_S)).toBe(false);
+    expect(next(ZONE_INTERVAL_S * 10)).toBe(true);
+    // A grace period isn't a hit.
+    const grace = { zone: after(-ZONE_INTERVAL_S).toISOString() };
+    expect(duePenalties(outside, zone, [], grace, now)[0]?.first).toBe(true);
+  });
+
+  it('hurts everyone in a district a hazard fills, and nobody else', () => {
+    const flood = { ...fog, area: null, district: 'Vest' };
+    expect(duePenalties(inside, zone, [flood], {}, now, 'Vest')).toHaveLength(1);
+    expect(duePenalties(inside, zone, [flood], {}, now, 'Øst')).toEqual([]);
+    expect(duePenalties(inside, zone, [flood], {}, now, null)).toEqual([]);
+  });
+
+  it('writes intervals in words', () => {
+    expect([15, 60, 90, 300].map(intervalText)).toEqual([
+      '15 seconds',
+      'minute',
+      '90 seconds',
+      '5 minutes',
+    ]);
   });
 
   it('hurts tributes inside a hazard', () => {

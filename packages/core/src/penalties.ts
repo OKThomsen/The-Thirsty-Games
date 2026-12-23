@@ -14,30 +14,60 @@ export const POSITION_FRESH_MS = 10 * 60 * 1000;
 export interface Hazard {
   id: number;
   name: string;
-  area: Circle;
+  /** Where it is: a circle, or (with `district`) null. */
+  area: Circle | null;
+  /** The whole district with this name, or null when it's a circle. */
+  district: string | null;
   damage: number;
-  /** Minutes between hits for a tribute who stays inside. */
-  intervalMin: number;
+  /** Seconds between hits for a tribute who stays inside: whole steps of HAZARD_INTERVAL_S. */
+  intervalS: number;
 }
 
-/** When each source last hurt a tribute: "zone" or "hazard:<id>" → ISO time. */
+/** What a new hazard does unless the gamemaster changes it: the same as being outside the zone. */
+export const HAZARD_DAMAGE = 1;
+export const HAZARD_INTERVAL_S = 15;
+
+/** Whether a tribute is in a hazard. `district`: the name of the district they're in, if any. */
+export function insideHazard(
+  hazard: Pick<Hazard, 'area' | 'district'>,
+  spot: LatLng,
+  district: string | null,
+): boolean {
+  if (hazard.district !== null) return hazard.district === district;
+  return hazard.area !== null && insideCircle(spot, hazard.area);
+}
+
+/** "every …": 15 → "15 seconds", 60 → "minute", 300 → "5 minutes". */
+export function intervalText(seconds: number): string {
+  if (seconds % 60 !== 0) return `${seconds} seconds`;
+  return seconds === 60 ? 'minute' : `${seconds / 60} minutes`;
+}
+
+/**
+ * When each source last hurt a tribute: "zone" or "hazard:<id>" → ISO time. A grace period sets
+ * that time too; "hit:<source>" is only ever a real hit.
+ */
 export type PenaltyLog = Record<string, string>;
 
 export interface Penalty {
   key: string;
   label: string;
   damage: number;
+  /** The first hit since they went in (or outside the zone), not the next in a row. */
+  first: boolean;
 }
 
 export const hazardKey = (id: number) => `hazard:${id}`;
 
-/**
- * Whether a zone hit now is the first since the tribute went outside (not the next in a row), so
- * they are told once and not every ZONE_INTERVAL_S seconds.
- */
-export function justLeftZone(log: PenaltyLog, now: Date): boolean {
-  const last = log.zone;
-  return !last || now.getTime() - new Date(last).getTime() > 3 * ZONE_INTERVAL_S * 1000;
+const hitKey = (key: string) => `hit:${key}`;
+/** A hit this long after the previous one was due starts a new row of hits. */
+const ROW_GAP_MS = 30_000;
+
+/** The log after these hits. */
+export function recordHits(log: PenaltyLog, hits: readonly Penalty[], now: Date): PenaltyLog {
+  const next = { ...log };
+  for (const { key } of hits) next[key] = next[hitKey(key)] = now.toISOString();
+  return next;
 }
 
 /**
@@ -50,20 +80,37 @@ export function duePenalties(
   hazards: readonly Hazard[],
   log: PenaltyLog,
   now: Date,
+  /** The name of the district they're in, if any. */
+  district: string | null = null,
 ): Penalty[] {
   if (!position || now.getTime() - position.seenAt.getTime() > POSITION_FRESH_MS) return [];
   const due = (key: string, intervalMs: number) => {
     const last = log[key];
     return !last || now.getTime() - new Date(last).getTime() >= intervalMs - TIMER_SLACK_MS;
   };
+  const first = (key: string, intervalMs: number) => {
+    const last = log[hitKey(key)];
+    return !last || now.getTime() - new Date(last).getTime() > intervalMs + ROW_GAP_MS;
+  };
   const penalties: Penalty[] = [];
   if (!insideCircle(position, zone) && due('zone', ZONE_INTERVAL_S * 1000)) {
-    penalties.push({ key: 'zone', label: 'Outside the arena', damage: ZONE_DAMAGE });
+    penalties.push({
+      key: 'zone',
+      label: 'Outside the arena',
+      damage: ZONE_DAMAGE,
+      first: first('zone', ZONE_INTERVAL_S * 1000),
+    });
   }
   for (const hazard of hazards) {
     const key = hazardKey(hazard.id);
-    if (insideCircle(position, hazard.area) && due(key, hazard.intervalMin * 60_000)) {
-      penalties.push({ key, label: hazard.name, damage: hazard.damage });
+    const intervalMs = hazard.intervalS * 1000;
+    if (insideHazard(hazard, position, district) && due(key, intervalMs)) {
+      penalties.push({
+        key,
+        label: hazard.name,
+        damage: hazard.damage,
+        first: first(key, intervalMs),
+      });
     }
   }
   return penalties;

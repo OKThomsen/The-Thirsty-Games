@@ -440,6 +440,12 @@ export function districtIndexAt(
   return all.find(({ part }) => inside(p, part))?.index ?? null;
 }
 
+/** The names of the districts that cover part of the map (a name can lie outside every part). */
+export function districtNames(area_: Circle, districts: Districts | null | undefined): string[] {
+  const names = districtShapes(area_, districts).flatMap((s) => (s.name === null ? [] : [s.name]));
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * A clicked point moved onto the zone edge or a cut when it is within `maxM` of one (the arena
  * editor snaps cut points this way, so a cut visibly meets the line it ends on).

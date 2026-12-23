@@ -1,5 +1,12 @@
 import type { Circle as ZoneCircle, LatLng } from '@thirsty/core';
-import { BAR_PHOTO_TASK, districtShapes, ODENSE, type Districts } from '@thirsty/core';
+import {
+  BAR_PHOTO_TASK,
+  districtShapes,
+  intervalText,
+  ODENSE,
+  type Districts,
+  type Hazard,
+} from '@thirsty/core';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -683,25 +690,59 @@ export function TributeMarker({
   );
 }
 
+const HAZARD_STYLE = { color: '#9b3dff', weight: 2, fillColor: '#9b3dff', fillOpacity: 0.22 };
+const HAZARD_DRAFT_STYLE = { color: '#c58bff', weight: 3, dashArray: '6 6', fillOpacity: 0.15 };
+
+/** Hazards on the map: circles, or whole districts. */
 export function Hazards({
   hazards,
+  area,
+  districts,
+  draft = false,
 }: {
-  hazards: { id: number; name: string; area: ZoneCircle; damage: number; intervalMin: number }[];
+  hazards: Hazard[];
+  /** The zone the districts were cut from (the game's start zone). */
+  area: ZoneCircle;
+  districts: Districts | null | undefined;
+  /** Being placed: dashed, and clicks go through to the map. */
+  draft?: boolean;
 }) {
+  const shapes = useMemo(() => districtShapes(area, districts), [area, districts]);
+  const pathOptions = draft ? HAZARD_DRAFT_STYLE : HAZARD_STYLE;
   return (
     <>
-      {hazards.map((h) => (
-        <Circle
-          key={h.id}
-          center={h.area.center}
-          radius={h.area.radiusM}
-          pathOptions={{ color: '#9b3dff', weight: 2, fillColor: '#9b3dff', fillOpacity: 0.22 }}
-        >
+      {hazards.map((h) => {
+        const tooltip = !draft && (
           <Tooltip sticky>
-            ☣ {h.name} · {h.damage} HP / {h.intervalMin} min
+            ☣ {h.name} · {h.damage} HP every {intervalText(h.intervalS)}
           </Tooltip>
-        </Circle>
-      ))}
+        );
+        if (h.area) {
+          return (
+            <Circle
+              key={h.id}
+              center={h.area.center}
+              radius={h.area.radiusM}
+              pathOptions={pathOptions}
+              interactive={!draft}
+            >
+              {tooltip}
+            </Circle>
+          );
+        }
+        return shapes
+          .filter((s) => s.name !== null && s.name === h.district)
+          .map((s, i) => (
+            <Polygon
+              key={`${h.id}-${h.district}-${i}`}
+              positions={[s.outline, ...s.holes]}
+              pathOptions={pathOptions}
+              interactive={!draft}
+            >
+              {tooltip}
+            </Polygon>
+          ));
+      })}
     </>
   );
 }

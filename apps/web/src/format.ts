@@ -36,6 +36,7 @@ export const errorText: Record<string, string> = {
   no_trade: 'That trade is over.',
   not_available: 'That tribute can’t fight right now.',
   trade_too_far: 'You need to be within 30 m of each other to trade (by your last GPS positions).',
+  no_district: 'This game has no such district any more.',
   yourself: 'You can’t pick yourself.',
   not_found: 'That place is gone.',
   already_tracking: 'Your tracker is already following someone.',
