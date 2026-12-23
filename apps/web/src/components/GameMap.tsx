@@ -197,13 +197,13 @@ const strikeLabel = (text: string) =>
     iconAnchor: [40, -18],
   });
 
-/** "☣ 1:43", under the spot (a district's name is written on it). */
+/** "☣ 1:43" (or "☣ clears 1:43"), under the spot (a district's name is written on it). */
 const hazardLabel = (text: string) =>
   L.divIcon({
     className: 'strike-label hazard-label',
     html: `<span>☣ ${text}</span>`,
-    iconSize: [80, 24],
-    iconAnchor: [40, -10],
+    iconSize: [110, 24],
+    iconAnchor: [55, -10],
   });
 
 /** Re-renders every second while `active`: for countdowns. */
@@ -758,7 +758,8 @@ const HAZARD_STYLE = { color: '#9b3dff', weight: 2, fillColor: '#9b3dff', fillOp
 const HAZARD_PENDING_STYLE = { ...HAZARD_STYLE, dashArray: '6 6', fillOpacity: 0.08 };
 const HAZARD_DRAFT_STYLE = { color: '#c58bff', weight: 3, dashArray: '6 6', fillOpacity: 0.15 };
 
-/** Hazards on the map: circles, or whole districts; dashed with a countdown until they start. */
+/** Hazards on the map: circles, or whole districts; dashed with a countdown until they start,
+ * then a countdown until they clear (if they do by themselves). */
 export function Hazards({
   hazards,
   area,
@@ -773,10 +774,13 @@ export function Hazards({
   draft?: boolean;
 }) {
   const shapes = useMemo(() => districtShapes(area, districts), [area, districts]);
-  const now = useNow(hazards.some((h) => !h.started));
+  const now = useNow(hazards.some((h) => !h.started || h.endsAt));
   const countdowns = hazards.flatMap((h) => {
     const at = h.area?.center ?? districts?.names.find((n) => n.name === h.district)?.at;
-    return h.started || !at ? [] : [{ id: h.id, at, left: Date.parse(h.startsAt) - now }];
+    const until = h.started ? h.endsAt : h.startsAt;
+    if (!at || !until) return [];
+    const left = clock(Date.parse(until) - now);
+    return [{ id: h.id, at, text: h.started ? `clears ${left}` : left }];
   });
   return (
     <>
@@ -784,7 +788,7 @@ export function Hazards({
         <Marker
           key={`countdown-${c.id}`}
           position={c.at}
-          icon={hazardLabel(clock(c.left))}
+          icon={hazardLabel(c.text)}
           interactive={false}
         />
       ))}

@@ -560,6 +560,7 @@ export function GamePage() {
                 intervalS: hazard.intervalS,
                 startsAt: '',
                 started: true,
+                endsAt: null,
                 area: hazard.target === 'circle' ? hazard.area : null,
                 district: hazard.target === 'district' ? hazard.district : null,
               },

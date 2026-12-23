@@ -167,6 +167,12 @@ called off before it lands. Items roll with the chances for points of interest.
 
 **🔄 Restock bars** adds random items at the bars instead.
 
+## Hazards
+
+**☣ Hazards** on the game page fill a circle or a whole district and take HP from everyone inside at
+a steady pace. Set the minutes of warning before it starts, and under **Lasts (min)** how long it
+stays; everyone sees both countdowns. Without a duration it stays until the gamemaster clears it.
+
 ## Crowded maps
 
 When tributes stand so close that their circles would overlap (on the player, gamemaster and

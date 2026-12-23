@@ -11,6 +11,7 @@ import {
   MAX_AIRDROP_DELAY_MIN,
   MAX_AIRDROP_ITEMS,
   MAX_HAZARD_DELAY_MIN,
+  MAX_HAZARD_DURATION_MIN,
   ITEMS,
   type LatLng,
   type Circle as ZoneCircle,
@@ -265,6 +266,8 @@ export interface HazardDraft {
   intervalS: number;
   /** Minutes of warning before it takes effect. */
   delayMin: number;
+  /** Minutes it lasts once in effect; null: until cleared. */
+  durationMin: number | null;
 }
 
 /** Place a hazard by clicking the map: around a spot or a bar, or over a whole district. */
@@ -289,6 +292,7 @@ export function HazardTool({
       damage: HAZARD_DAMAGE,
       intervalS: HAZARD_INTERVAL_S,
       delayMin: HAZARD_DELAY_MIN,
+      durationMin: null,
     });
   const stepOk =
     draft !== null &&
@@ -299,7 +303,13 @@ export function HazardTool({
     Number.isInteger(draft.delayMin) &&
     draft.delayMin >= 0 &&
     draft.delayMin <= MAX_HAZARD_DELAY_MIN;
-  const now = useNow(state.hazards.some((h) => !h.started));
+  const durationOk =
+    draft !== null &&
+    (draft.durationMin === null ||
+      (Number.isInteger(draft.durationMin) &&
+        draft.durationMin >= 1 &&
+        draft.durationMin <= MAX_HAZARD_DURATION_MIN));
+  const now = useNow(state.hazards.some((h) => !h.started || h.endsAt));
   return (
     <details className="tool">
       <summary>☣ Hazards ({state.hazards.length})</summary>
@@ -312,6 +322,12 @@ export function HazardTool({
                 · {h.damage} HP every {intervalText(h.intervalS)} ·{' '}
                 {h.area ? `${Math.round(h.area.radiusM)} m` : `all of ${h.district}`}
                 {!h.started && <strong> · starts in {clock(Date.parse(h.startsAt) - now)}</strong>}
+                {h.endsAt &&
+                  (h.started ? (
+                    <strong> · clears in {clock(Date.parse(h.endsAt) - now)}</strong>
+                  ) : (
+                    `, lasts ${clock(Date.parse(h.endsAt) - Date.parse(h.startsAt))}`
+                  ))}
               </span>
             </span>
             <button
@@ -431,6 +447,22 @@ export function HazardTool({
               />
             </label>
             <label>
+              Lasts (min)
+              <input
+                type="number"
+                min={1}
+                max={MAX_HAZARD_DURATION_MIN}
+                placeholder="∞"
+                value={draft.durationMin ?? ''}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    durationMin: e.target.value === '' ? null : Number(e.target.value),
+                  })
+                }
+              />
+            </label>
+            <label>
               Every (seconds)
               <input
                 type="number"
@@ -446,6 +478,10 @@ export function HazardTool({
             {draft.delayMin > 0
               ? 'Everyone sees where it comes and a countdown. It hurts from the moment the time is up.'
               : `It takes effect at once: tributes inside get ${draft.intervalS} seconds to escape before the first hit.`}
+            {draft.durationMin === null
+              ? ' It stays until you clear it.'
+              : durationOk &&
+                ` It clears by itself after ${draft.durationMin} minute${draft.durationMin === 1 ? '' : 's'}.`}
             {!stepOk && ` The time must be in steps of ${HAZARD_INTERVAL_S} seconds.`}
           </p>
           <div className="row">
@@ -455,6 +491,7 @@ export function HazardTool({
                 !draft.name.trim() ||
                 !stepOk ||
                 !delayOk ||
+                !durationOk ||
                 (draft.target === 'district' && draft.district === null)
               }
               onClick={() =>
@@ -466,6 +503,7 @@ export function HazardTool({
                       damage: draft.damage,
                       intervalS: draft.intervalS,
                       delayMin: draft.delayMin,
+                      ...(draft.durationMin !== null ? { durationMin: draft.durationMin } : {}),
                       ...(draft.target === 'district'
                         ? { district: draft.district }
                         : { area: { ...draft.area, radiusM: Math.round(draft.area.radiusM) } }),

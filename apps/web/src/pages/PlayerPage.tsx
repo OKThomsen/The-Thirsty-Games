@@ -208,7 +208,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
   // Ticks while there's a countdown to an airstrike, a hazard or an airdrop.
   const tick = useNow(
     (data?.airstrikes?.length ?? 0) > 0 ||
-      (game?.hazards.some((h) => !h.started) ?? false) ||
+      (game?.hazards.some((h) => !h.started || h.endsAt) ?? false) ||
       (game?.hotspots.some((h) => !h.landed) ?? false),
   );
   const track = useMutation({
@@ -552,7 +552,7 @@ export function PlayerPage({ name, avatar }: { name: string; avatar: string | nu
               .map((h) => (
                 <p key={h.id} className="warning hazard">
                   ☣ You are in the {h.name}: −{h.damage} HP every {intervalText(h.intervalS)}. Get
-                  out!
+                  out!{h.endsAt && ` It clears in ${clock(Date.parse(h.endsAt) - tick)}.`}
                 </p>
               ))}
           {playing &&

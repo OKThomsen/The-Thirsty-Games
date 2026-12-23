@@ -8,7 +8,7 @@ import {
   ZONE_INTERVAL_S,
   type Death,
 } from '@thirsty/core';
-import { and, eq, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
 import { gameEvents, gameHazards, games, tributes } from '../db/schema.js';
@@ -28,6 +28,8 @@ export const PENALTY_CHECK_MS = 15_000;
  * tribute brought to 0 HP dies; the gamemaster announces it later.
  */
 export async function applyPenalties(db: Database, hub: LiveHub, now = new Date()): Promise<void> {
+  // First: a hazard whose time is up doesn't get a last hit in.
+  await endDueHazards(db, hub, now);
   const running = await db.select().from(games).where(eq(games.status, 'running'));
   for (const found of running) {
     const game = await advanceZone(db, hub, found, now);
@@ -109,7 +111,9 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
       .then((gameIds) => gameIds.forEach((id) => hub.gameChanged(id)))
       .catch((error: unknown) => log.error(error, 'Releasing loot failed'));
   }, PENALTY_CHECK_MS);
+  // Things with a countdown on everyone's screen: checked more often.
   const airdrops = setInterval(() => {
+    endDueHazards(db, hub).catch((error: unknown) => log.error(error, 'Ending hazards failed'));
     moveAirdrops(db, hub).catch((error: unknown) => log.error(error, 'Moving airdrops failed'));
   }, AIRDROP_CHECK_MS);
   return () => {
@@ -118,11 +122,48 @@ export function schedulePenalties(db: Database, hub: LiveHub, log: FastifyBaseLo
   };
 }
 
+const minutesText = (min: number) => {
+  const n = Math.round(min);
+  return `${n} minute${n === 1 ? '' : 's'}`;
+};
+
+/** Hazards in running games that have lasted as long as they were set to clear by themselves. */
+async function endDueHazards(db: Database, hub: LiveHub, now = new Date()) {
+  const running = db.select({ id: games.id }).from(games).where(eq(games.status, 'running'));
+  const over = await db.transaction(async (tx) => {
+    const rows = await tx
+      .delete(gameHazards)
+      .where(
+        and(
+          eq(gameHazards.started, true),
+          lte(gameHazards.endsAt, now),
+          inArray(gameHazards.gameId, running),
+        ),
+      )
+      .returning();
+    if (rows.length > 0) {
+      await tx.insert(gameEvents).values(
+        rows.map((h) => ({
+          gameId: h.gameId,
+          kind: 'hazard' as const,
+          message: `The ${h.name} has cleared.`,
+        })),
+      );
+    }
+    return rows;
+  });
+  for (const gameId of new Set(over.map((h) => h.gameId))) hub.gameChanged(gameId);
+}
+
 /** Hazards whose warning time is up take effect: everyone hears of it, and they start to hurt. */
 async function startDueHazards(db: Database, hub: LiveHub, gameId: number, now: Date) {
   const due = await db
     .update(gameHazards)
-    .set({ started: true })
+    .set({
+      started: true,
+      // It starts a little after its time: it lasts as long as was set all the same.
+      endsAt: sql`${gameHazards.endsAt} + (${now.toISOString()}::timestamptz - ${gameHazards.startsAt})`,
+    })
     .where(
       and(
         eq(gameHazards.gameId, gameId),
@@ -136,7 +177,7 @@ async function startDueHazards(db: Database, hub: LiveHub, gameId: number, now: 
     due.map((h) => ({
       gameId,
       kind: 'hazard' as const,
-      message: `☣ ${h.name} has ${h.district === null ? 'arrived' : `filled ${h.district}`}! It costs ${h.damage} HP every ${intervalText(h.intervalS)} inside it.`,
+      message: `☣ ${h.name} has ${h.district === null ? 'arrived' : `filled ${h.district}`}! It costs ${h.damage} HP every ${intervalText(h.intervalS)} inside it.${h.endsAt ? ` It clears in ${minutesText((h.endsAt.getTime() - now.getTime()) / 60_000)}.` : ''}`,
     })),
   );
   hub.gameChanged(gameId);

@@ -24,11 +24,15 @@ export interface Hazard {
   /** When it takes effect; until `started` it's a warning on the map and hurts nobody. */
   startsAt: string;
   started: boolean;
+  /** When it clears by itself, or null: it stays until the gamemaster clears it. */
+  endsAt: string | null;
 }
 
 /** Minutes of warning before a new hazard takes effect, unless the gamemaster changes it. */
 export const HAZARD_DELAY_MIN = 2;
 export const MAX_HAZARD_DELAY_MIN = 60;
+/** The longest a hazard can be set to last (without a duration it lasts until cleared). */
+export const MAX_HAZARD_DURATION_MIN = 240;
 
 /** What a new hazard does unless the gamemaster changes it: the same as being outside the zone. */
 export const HAZARD_DAMAGE = 1;

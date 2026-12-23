@@ -131,6 +131,7 @@ describe('penalties', () => {
     intervalS: 180,
     startsAt: now.toISOString(),
     started: true,
+    endsAt: null,
   };
 
   it('hurts tributes outside the zone, once per interval', () => {

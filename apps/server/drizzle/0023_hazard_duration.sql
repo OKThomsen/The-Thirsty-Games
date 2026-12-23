@@ -1,0 +1,1 @@
+ALTER TABLE "game_hazards" ADD COLUMN "ends_at" timestamp with time zone;

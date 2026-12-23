@@ -10,6 +10,7 @@ import {
   MAX_AIRDROP_DELAY_MIN,
   MAX_AIRDROP_ITEMS,
   MAX_HAZARD_DELAY_MIN,
+  MAX_HAZARD_DURATION_MIN,
   distanceM,
   giveItem,
   rollItems,
@@ -1342,6 +1343,8 @@ export const gameRoutes: FastifyPluginAsync<{
       damage: number;
       intervalS: number;
       delayMin: number;
+      /** How long it lasts once in effect; without it, until cleared. */
+      durationMin?: number;
     };
   }>(
     '/games/:id/hazards',
@@ -1365,6 +1368,7 @@ export const gameRoutes: FastifyPluginAsync<{
               multipleOf: HAZARD_INTERVAL_S,
             },
             delayMin: { type: 'integer', minimum: 0, maximum: MAX_HAZARD_DELAY_MIN },
+            durationMin: { type: 'integer', minimum: 1, maximum: MAX_HAZARD_DURATION_MIN },
           },
         },
       },
@@ -1373,7 +1377,15 @@ export const gameRoutes: FastifyPluginAsync<{
       const gameId = request.params.id;
       const game = await runningGame(gameId, reply);
       if (!game) return;
-      const { name, area = null, district = null, damage, intervalS, delayMin } = request.body;
+      const {
+        name,
+        area = null,
+        district = null,
+        damage,
+        intervalS,
+        delayMin,
+        durationMin,
+      } = request.body;
       if ((area === null) === (district === null))
         return reply.code(400).send({ error: 'bad_request' });
       if (
@@ -1381,6 +1393,7 @@ export const gameRoutes: FastifyPluginAsync<{
         !districtNames(game.startZone ?? game.zone, game.districts).includes(district)
       )
         return reply.code(404).send({ error: 'no_district' });
+      const startsAt = new Date(Date.now() + delayMin * 60_000);
       const [hazard] = await db
         .insert(gameHazards)
         .values({
@@ -1390,13 +1403,14 @@ export const gameRoutes: FastifyPluginAsync<{
           district,
           damage,
           intervalS,
-          startsAt: new Date(Date.now() + delayMin * 60_000),
+          startsAt,
+          endsAt: durationMin ? new Date(startsAt.getTime() + durationMin * 60_000) : null,
           started: delayMin === 0,
         })
         .returning();
       if (delayMin === 0) await startGrace(db, gameId, hazard!.id);
       const near = area && (await nearestBar(gameId, area));
-      const hurts = `${damage} HP every ${intervalText(intervalS)} inside it`;
+      const hurts = `${damage} HP every ${intervalText(intervalS)} inside it${durationMin ? `, for ${minutes(durationMin)}` : ''}`;
       const where = near ? ` near ${near}` : '';
       const message =
         delayMin === 0

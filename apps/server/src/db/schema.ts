@@ -285,6 +285,8 @@ export const gameHazards = pgTable(
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull().defaultNow(),
     /** Whether it has taken effect (and everyone was told). */
     started: boolean('started').notNull().default(true),
+    /** When it clears by itself; null: only when the gamemaster clears it. */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('game_hazards_game').on(t.gameId)],

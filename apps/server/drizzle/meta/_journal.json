@@ -162,6 +162,13 @@
       "when": 1798053876213,
       "tag": "0022_airdrops",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798054941027,
+      "tag": "0023_hazard_duration",
+      "breakpoints": true
     }
   ]
 }
