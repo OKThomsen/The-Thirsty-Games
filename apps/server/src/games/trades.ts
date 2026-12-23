@@ -2,7 +2,7 @@ import { afterTrade, withoutAll } from '@thirsty/core';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { gameBattles, gameEvents, gameTrades, tributes, users } from '../db/schema.js';
-import { lockGame, type Db } from './places.js';
+import { lockGame, tradeDistanceCheck, type Db } from './places.js';
 
 export type TradeRow = typeof gameTrades.$inferSelect;
 type TradeSide = 'from' | 'to';
@@ -15,6 +15,8 @@ export type TradeError =
   | 'not_carried'
   | 'changed'
   | 'they_cant'
+  | 'no_position'
+  | 'trade_too_far'
   | 'inventory_full';
 
 const open = eq(gameTrades.status, 'open');
@@ -48,22 +50,27 @@ const fighting = (db: Db, ids: number[]) =>
       ),
     );
 
-/** Opens a trade with another tribute. No distance check: they confirm on their phone. */
+/** Opens a trade with another tribute close by (TRADE_DISTANCE_M). */
 export async function proposeTrade(db: Database, gameId: number, fromId: number, toId: number) {
   if (fromId === toId) return 'yourself' as const;
   return db.transaction(async (tx): Promise<TradeError | TradeRow> => {
     await lockGame(tx, gameId);
     await settleTrades(tx, gameId);
-    const [partner] = await tx
+    const people = await tx
       .select()
       .from(tributes)
-      .where(and(eq(tributes.id, toId), eq(tributes.gameId, gameId)));
+      .where(and(inArray(tributes.id, [fromId, toId]), eq(tributes.gameId, gameId)));
+    const me = people.find((p) => p.id === fromId)!;
+    const partner = people.find((p) => p.id === toId);
     const busy = await tx
       .select({ fromId: gameTrades.fromId, toId: gameTrades.toId })
       .from(gameTrades)
       .where(and(eq(gameTrades.gameId, gameId), open, or(involving(fromId), involving(toId))));
     if (busy.some((t) => t.fromId === fromId || t.toId === fromId)) return 'busy';
     if ((await fighting(tx, [fromId])).length > 0) return 'in_battle';
+    // Before anything about them: a secretly dead tribute far away must look like a living one.
+    const apart = tradeDistanceCheck(me, partner);
+    if (apart) return apart;
     // Dead, busy or fighting all look the same to players.
     if (!partner || !partner.alive || busy.length > 0 || (await fighting(tx, [toId])).length > 0) {
       return 'not_available';
@@ -129,6 +136,9 @@ export async function tradeAct(db: Database, tributeId: number, action: TradeAct
     const theirs = side === 'from' ? t.toItems : t.fromItems;
     if (!sameItems(mine, action.mine) || !sameItems(theirs, action.theirs)) return 'changed';
     if ((await fighting(tx, [t.fromId, t.toId])).length > 0) return 'in_battle';
+    // Items change hands in person: they must still be together.
+    const apart = tradeDistanceCheck(me, them);
+    if (apart) return apart;
     const theirOk = side === 'from' ? t.toOk : t.fromOk;
     // Check it works for me now, and for them if this completes it.
     const myResult = afterTrade(me.items, mine, theirs);

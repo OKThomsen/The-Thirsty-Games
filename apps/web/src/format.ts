@@ -35,6 +35,7 @@ export const errorText: Record<string, string> = {
   they_cant: 'They can’t do this trade any more (missing an item or no room). Look again.',
   no_trade: 'That trade is over.',
   not_available: 'That tribute can’t fight right now.',
+  trade_too_far: 'You need to be within 30 m of each other to trade (by your last GPS positions).',
   yourself: 'You can’t pick yourself.',
   not_found: 'That place is gone.',
   already_tracking: 'Your tracker is already following someone.',

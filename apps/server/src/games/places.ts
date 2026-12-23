@@ -1,4 +1,10 @@
-import { CACHE_MERGE_M, CACHE_VISIBLE_M, distanceM, type LatLng } from '@thirsty/core';
+import {
+  CACHE_MERGE_M,
+  CACHE_VISIBLE_M,
+  distanceM,
+  TRADE_DISTANCE_M,
+  type LatLng,
+} from '@thirsty/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { gameCaches, gameHotspots, tributes } from '../db/schema.js';
@@ -16,6 +22,8 @@ export const AT_PLACE_FRESH_MS = 2 * 60 * 1000;
 const BAR_ACCURACY_ALLOWANCE_M = 30;
 /** Caches are outdoors, and small: less slack. */
 const CACHE_ACCURACY_ALLOWANCE_M = 10;
+/** Trades happen inside bars too: the two phones' inaccuracy together counts up to this. */
+const TRADE_ACCURACY_ALLOWANCE_M = 30;
 
 /** Moves battles, trades and loot one at a time per game. */
 export const lockGame = (tx: Tx, gameId: number) =>
@@ -33,6 +41,25 @@ export const atBar = (spot: Spot, bar: Pick<Hotspot, 'lat' | 'lng' | 'radiusM'>)
 export const nearCache = (spot: Spot, cache: LatLng) =>
   distanceM(spot, cache) <=
   CACHE_VISIBLE_M + Math.min(spot.accuracyM ?? 0, CACHE_ACCURACY_ALLOWANCE_M);
+
+/**
+ * Why these two are too far apart to trade, or null if they can. The other one having no fresh
+ * position looks the same as being far away.
+ */
+export function tradeDistanceCheck(
+  me: Tribute,
+  them: Tribute | undefined,
+): 'no_position' | 'trade_too_far' | null {
+  const mine = freshPosition(me);
+  if (!mine) return 'no_position';
+  const theirs = them && freshPosition(them);
+  if (!theirs) return 'trade_too_far';
+  const slack = Math.min(
+    (mine.accuracyM ?? 0) + (theirs.accuracyM ?? 0),
+    TRADE_ACCURACY_ALLOWANCE_M,
+  );
+  return distanceM(mine, theirs) <= TRADE_DISTANCE_M + slack ? null : 'trade_too_far';
+}
 
 /** Why a tribute doesn't count as being at this bar, or null if they do. */
 export function barCheck(

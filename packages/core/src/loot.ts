@@ -188,6 +188,8 @@ export function afterTrade(
 
 /** A cache (items left on the ground) shows on a player's map only this close. Open for tuning. */
 export const CACHE_VISIBLE_M = 20;
+/** Two tributes must be this close to each other to trade. */
+export const TRADE_DISTANCE_M = 30;
 /** Items dropped this close to an existing cache join it. */
 export const CACHE_MERGE_M = 5;
 /** How long the winner of a fight has to loot the fallen before the rest is left behind. */
