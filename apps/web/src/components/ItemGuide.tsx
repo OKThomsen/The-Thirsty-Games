@@ -6,7 +6,7 @@ import {
   lootPercentages,
   MINE_DAMAGE,
   ZONE_DAMAGE,
-  ZONE_INTERVAL_MIN,
+  ZONE_INTERVAL_S,
 } from '@thirsty/core';
 import { useEffect, useState } from 'react';
 import { describeItem } from '../format';
@@ -73,7 +73,7 @@ const SECTIONS: { title: string; entries: Entry[] }[] = [
         key: 'zone',
         icon: '⭕',
         name: 'The closing zone',
-        text: `Stay inside the arena: outside it you lose ${ZONE_DAMAGE} HP every ${ZONE_INTERVAL_MIN} minutes. When it shrinks, the next zone shows as a white dashed circle with a countdown.`,
+        text: `Stay inside the arena: outside it you lose ${ZONE_DAMAGE} HP every ${ZONE_INTERVAL_S} seconds. When it shrinks, the next zone shows as a white dashed circle with a countdown.`,
       },
       {
         key: 'hazard',

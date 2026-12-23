@@ -19,7 +19,7 @@ import {
   takeItem,
   withoutItem,
 } from './loot.js';
-import { duePenalties, ZONE_INTERVAL_MIN } from './penalties.js';
+import { duePenalties, justLeftZone, ZONE_INTERVAL_S } from './penalties.js';
 
 describe('loot', () => {
   it('maps the whole random range onto the table', () => {
@@ -134,8 +134,18 @@ describe('penalties', () => {
     expect(duePenalties(outside, zone, [], {}, now)).toEqual([
       { key: 'zone', label: 'Outside the arena', damage: 1 },
     ]);
-    const recently = new Date(now.getTime() - (ZONE_INTERVAL_MIN - 1) * 60_000).toISOString();
-    expect(duePenalties(outside, zone, [], { zone: recently }, now)).toEqual([]);
+    const ago = (s: number) => ({ zone: new Date(now.getTime() - s * 1000).toISOString() });
+    expect(duePenalties(outside, zone, [], ago(ZONE_INTERVAL_S - 5), now)).toEqual([]);
+    expect(duePenalties(outside, zone, [], ago(ZONE_INTERVAL_S), now)).toHaveLength(1);
+    // The server's timer may run a little early.
+    expect(duePenalties(outside, zone, [], ago(ZONE_INTERVAL_S - 0.01), now)).toHaveLength(1);
+  });
+
+  it('knows the first zone hit from the next ones in a row', () => {
+    const ago = (s: number) => ({ zone: new Date(now.getTime() - s * 1000).toISOString() });
+    expect(justLeftZone({}, now)).toBe(true);
+    expect(justLeftZone(ago(ZONE_INTERVAL_S), now)).toBe(false);
+    expect(justLeftZone(ago(ZONE_INTERVAL_S * 10), now)).toBe(true);
   });
 
   it('hurts tributes inside a hazard', () => {

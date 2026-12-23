@@ -2,6 +2,8 @@ import {
   canShrinkTo,
   MIN_ZONE_RADIUS_M,
   TRACKER,
+  ZONE_DAMAGE,
+  ZONE_INTERVAL_S,
   type Circle as ZoneCircle,
   type LatLng,
 } from '@thirsty/core';
@@ -317,7 +319,7 @@ export function GamePage() {
                 {!zoneValid && <p className="error small">{errorText.zone_not_inside}</p>}
                 <p className="muted small">
                   Players see the new zone right away. After {shrinkDelay} min it closes in over{' '}
-                  {shrinkDuration} min. Anyone outside the closing edge loses 1 HP every 5 min.
+                  {shrinkDuration} min. Anyone outside the closing edge loses {ZONE_DAMAGE} HP every {ZONE_INTERVAL_S} s.
                 </p>
               </>
             )}

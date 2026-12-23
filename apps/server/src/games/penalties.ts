@@ -1,4 +1,13 @@
-import { duePenalties, hazardKey, zoneAt, type Death, type PenaltyLog } from '@thirsty/core';
+import {
+  duePenalties,
+  hazardKey,
+  justLeftZone,
+  zoneAt,
+  ZONE_DAMAGE,
+  ZONE_INTERVAL_S,
+  type Death,
+  type PenaltyLog,
+} from '@thirsty/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Database } from '../db/client.js';
@@ -55,14 +64,17 @@ export async function applyPenalties(db: Database, hub: LiveHub, now = new Date(
             ...(hp === 0 ? { alive: false, diedAt: now, death } : {}),
           })
           .where(and(eq(tributes.id, t.id), eq(tributes.alive, true)));
+        // The zone hurts every few seconds: tell them once each time they go outside.
+        const told = penalties.filter((p) => p.key !== 'zone' || justLeftZone(t.penaltyLog, now));
+        if (told.length === 0) return;
         await tx.insert(gameEvents).values(
-          penalties.map((p) => ({
+          told.map((p) => ({
             gameId: game.id,
             tributeId: t.id,
             kind: 'damage' as const,
             message:
               p.key === 'zone'
-                ? `You are outside the arena and lost ${p.damage} HP. Get back inside!`
+                ? `You are outside the arena and lose ${ZONE_DAMAGE} HP every ${ZONE_INTERVAL_S} seconds. Get back inside!`
                 : `${p.label} hit you for ${p.damage} HP.`,
           })),
         );
