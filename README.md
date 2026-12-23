@@ -228,6 +228,22 @@ Videos and photos are kept in the `recaps` and `photos` Docker volumes; they are
 nightly
 database backups, so keep your own copy.
 
+### A recap video made by the app
+
+On a finished game, the gamemaster presses **🎬 Create recap video**. The server makes an MP4
+(1080p, no sound) that tells the game in the order it happened: the tributes walking the map with
+the time and how many are alive, photos and videos where they were taken, each fight blow by blow
+(with the last seconds of the film, if someone filmed it), the zone, hazards, airdrops and
+sponsors, and at the end the winner, the standings and the awards. It takes some minutes, in the
+background; the page shows how far it is.
+
+Only the gamemaster sees the result until they press **Publish it** (which replaces the video on
+the public page, if there is one). It can be downloaded or thrown away too.
+
+For this, the server keeps where the tributes walked while a game is running (deleted with the
+game, and included in the database backups). Games played before that show them moving between their
+photos only. The map's background is fetched from Esri while the video is made.
+
 ## Production (pubcrawl.kjaer-thomsen.dk)
 
 **Branches:** `main` is where work happens; `production` is what the server runs. Merge `main`

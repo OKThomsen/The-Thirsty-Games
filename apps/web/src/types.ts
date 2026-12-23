@@ -115,6 +115,16 @@ export interface GameState {
   testMode: boolean;
   /** The recap video on the game's public page. */
   recap: { type: string; size: number } | null;
+  /** The recap video the app is making, or has made and the gamemaster hasn't published yet. */
+  recapDraft: {
+    id: string;
+    status: 'queued' | 'rendering' | 'ready' | 'failed';
+    progress: number;
+    size: number | null;
+    durationS: number | null;
+  } | null;
+  /** Finished games: whether the tributes' walks were kept for the recap video. */
+  hasTracks: boolean;
   /** The zone before the current shrink; see zoneAt for the zone now. */
   zone: Circle;
   zoneShrink: ZoneShrink | null;

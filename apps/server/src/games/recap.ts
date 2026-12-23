@@ -31,10 +31,13 @@ export interface Highlight {
     | 'hazard'
     | 'gamemaker'
     | 'explosion'
+    | 'airstrike'
     | 'trade'
     | 'photo';
   icon: string;
   text: string;
+  /** Whose story it is (deaths, gifts). */
+  tributeId?: number;
 }
 
 /** The public page of a finished game: everything that was secret can be told now. */
@@ -73,6 +76,7 @@ export async function buildRecap(db: Database, game: Game) {
               'hazard',
               'gamemaker',
               'explosion',
+              'airstrike',
             ]),
           ),
           eq(gameEvents.kind, 'sponsor'),
@@ -119,8 +123,14 @@ export async function buildRecap(db: Database, game: Game) {
   });
 
   const highlights: Highlight[] = [];
-  const add = (at: Date | null, kind: Highlight['kind'], icon: string, text: string) => {
-    if (at) highlights.push({ at: at.toISOString(), kind, icon, text });
+  const add = (
+    at: Date | null,
+    kind: Highlight['kind'],
+    icon: string,
+    text: string,
+    tributeId?: number,
+  ) => {
+    if (at) highlights.push({ at: at.toISOString(), kind, icon, text, tributeId });
   };
   add(game.startedAt, 'start', '📯', `The games began with ${rows.length} tributes.`);
   for (const b of battles) {
@@ -149,8 +159,12 @@ export async function buildRecap(db: Database, game: Game) {
           ? `was killed by ${t.death.detail ?? 'a hazard'}`
           : t.death.cause === 'explosion'
             ? `died when ${t.death.detail ?? 'a bar'} exploded`
-            : 'was taken out by the Gamemakers';
-    add(t.diedAt, 'death', '☠', `${name(t.id)} ${by}.`);
+            : t.death.cause === 'airstrike'
+              ? `died in the airstrike on ${t.death.detail ?? 'a bar'}`
+              : t.death.cause === 'mine'
+                ? `stepped on a mine at ${t.death.detail ?? 'a bar'}`
+                : 'was taken out by the Gamemakers';
+    add(t.diedAt, 'death', '☠', `${name(t.id)} ${by}.`, t.id);
   }
   for (const e of events) {
     if (e.kind === 'fallen') {
@@ -165,12 +179,12 @@ export async function buildRecap(db: Database, game: Game) {
       const text = (e.message ?? '')
         .replace(/^🪂\s*/, '')
         .replace('sent you', `sent ${name(e.tributeId ?? undefined)}`);
-      add(e.createdAt, 'sponsor', '🪂', text);
+      add(e.createdAt, 'sponsor', '🪂', text, e.tributeId ?? undefined);
     } else if (e.message) {
       // News lines speak to the players ("Be inside it!"): keep the first sentence.
       const first = e.message.match(/^.*?[.!](?=\s|$)/)?.[0] ?? e.message;
       const icon =
-        { airdrop: '📦', zone: '⭕', hazard: '☣', gamemaker: '🛠', explosion: '💥' }[
+        { airdrop: '📦', zone: '⭕', hazard: '☣', gamemaker: '🛠', explosion: '💥', airstrike: '✈' }[
           e.kind as string
         ] ?? '•';
       add(

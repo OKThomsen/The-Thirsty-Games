@@ -15,8 +15,8 @@ RUN npm run build -w @thirsty/core \
  && npm run build -w @thirsty/web
 
 FROM node:24-alpine AS runtime
-# ffmpeg converts filmed battles to MP4.
-RUN apk add --no-cache ffmpeg
+# ffmpeg converts filmed battles to MP4 and makes the recap videos; the fonts are for their icons.
+RUN apk add --no-cache ffmpeg font-noto-emoji font-dejavu
 ENV NODE_ENV=production \
     PORT=3000 \
     WEB_DIST=/app/apps/web/dist \

@@ -15,6 +15,7 @@ import { gameEvents, gameHazards, games, tributes } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
 import { AIRDROP_CHECK_MS, moveAirdrops } from './airdrops.js';
 import { releaseExpiredSpoils } from './battles.js';
+import { hazardMoment, recordMoment } from './moments.js';
 import { districtOf, hazardsOf } from './state.js';
 import { bumpStats } from './stats.js';
 import { landDueAirstrikes } from './strikes.js';
@@ -142,6 +143,7 @@ async function endDueHazards(db: Database, hub: LiveHub, now = new Date()) {
       )
       .returning();
     if (rows.length > 0) {
+      for (const h of rows) await recordMoment(tx, h.gameId, { kind: 'hazard_end', id: h.id }, now);
       await tx.insert(gameEvents).values(
         rows.map((h) => ({
           gameId: h.gameId,
@@ -173,6 +175,7 @@ async function startDueHazards(db: Database, hub: LiveHub, gameId: number, now: 
     )
     .returning();
   if (due.length === 0) return;
+  for (const h of due) await recordMoment(db, gameId, hazardMoment(h), now);
   await db.insert(gameEvents).values(
     due.map((h) => ({
       gameId,
@@ -232,6 +235,12 @@ export async function advanceZone(
   }
   if (t >= Date.parse(shrink.startsAt) && !shrink.started) {
     const started = { ...shrink, started: true };
+    await recordMoment(
+      db,
+      game.id,
+      { kind: 'zone', from: game.zone, to: shrink.target, endsAt: shrink.endsAt },
+      new Date(shrink.startsAt),
+    );
     await db.update(games).set({ zoneShrink: started }).where(eq(games.id, game.id));
     await db.insert(gameEvents).values({
       gameId: game.id,

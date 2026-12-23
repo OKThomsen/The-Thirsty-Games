@@ -49,12 +49,14 @@ import {
 } from '../db/schema.js';
 import { removeAirdrop } from '../games/airdrops.js';
 import { act } from '../games/battles.js';
+import { hazardMoment, recordMoment, recordStart } from '../games/moments.js';
 import { advanceZone, startGrace } from '../games/penalties.js';
 import { hazardsOf, gameState, liveGameId, positionOf } from '../games/state.js';
 import { trackMovement } from '../games/stats.js';
 import { lockGame } from '../games/places.js';
 import { removeBattleVideoFiles } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
+import { stopReplay } from '../replay/job.js';
 import { landAirstrike, spycamViewers } from '../games/strikes.js';
 import { loseTrackedFallen, watchersOf } from '../games/tracker.js';
 import { circleSchema, idParams, latLngSchema, lootChancesSchema } from './schemas.js';
@@ -203,12 +205,14 @@ export const gameRoutes: FastifyPluginAsync<{
         .from(gamePhotos)
         .where(eq(gamePhotos.gameId, request.params.id));
       await removeBattleVideoFiles(db, photosDir, eq(battleVideos.gameId, request.params.id));
+      stopReplay(request.params.id);
       const [row] = await db
         .delete(games)
         .where(eq(games.id, request.params.id))
-        .returning({ id: games.id, recap: games.recap });
+        .returning({ id: games.id, recap: games.recap, draft: games.recapDraft });
       if (!row) return reply.code(404).send({ error: 'not_found' });
-      if (row.recap) await rm(join(recapsDir, row.recap.file), { force: true });
+      for (const file of [row.recap?.file, row.draft?.file])
+        if (file) await rm(join(recapsDir, file), { force: true });
       for (const p of photos) await rm(join(photosDir, p.file), { force: true });
       hub.gamesChanged();
       hub.gameChanged(row.id);
@@ -293,7 +297,10 @@ export const gameRoutes: FastifyPluginAsync<{
         .returning({ id: games.id });
       if (!row) return reply.code(409).send({ error: `not_${from}` });
       // Time to get from the cornucopia into the zone before being outside hurts.
-      if (to === 'running') await startGrace(db, row.id, 'zone', now);
+      if (to === 'running') {
+        await startGrace(db, row.id, 'zone', now);
+        await recordStart(db, row.id, now);
+      }
       hub.gameChanged(row.id);
       hub.gamesChanged();
       return reply.code(204).send();
@@ -1269,6 +1276,7 @@ export const gameRoutes: FastifyPluginAsync<{
       for (const h of await hazardsOf(db, request.params.id)) {
         if (h.district === null || names.includes(h.district)) continue;
         await db.delete(gameHazards).where(eq(gameHazards.id, h.id));
+        if (h.started) await recordMoment(db, request.params.id, { kind: 'hazard_end', id: h.id });
         await db.insert(gameEvents).values({
           gameId: request.params.id,
           kind: 'hazard',
@@ -1408,7 +1416,10 @@ export const gameRoutes: FastifyPluginAsync<{
           started: delayMin === 0,
         })
         .returning();
-      if (delayMin === 0) await startGrace(db, gameId, hazard!.id);
+      if (delayMin === 0) {
+        await startGrace(db, gameId, hazard!.id);
+        await recordMoment(db, gameId, hazardMoment(hazard!));
+      }
       const near = area && (await nearestBar(gameId, area));
       const hurts = `${damage} HP every ${intervalText(intervalS)} inside it${durationMin ? `, for ${minutes(durationMin)}` : ''}`;
       const where = near ? ` near ${near}` : '';
@@ -1447,6 +1458,7 @@ export const gameRoutes: FastifyPluginAsync<{
         .where(and(eq(gameHazards.id, request.params.hazardId), eq(gameHazards.gameId, gameId)))
         .returning();
       if (!hazard) return reply.code(404).send({ error: 'not_found' });
+      if (hazard.started) await recordMoment(db, gameId, { kind: 'hazard_end', id: hazard.id });
       await db.insert(gameEvents).values({
         gameId,
         kind: 'hazard',

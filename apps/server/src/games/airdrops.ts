@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { gameEvents, gameHotspots, gamePhotos, games } from '../db/schema.js';
 import type { LiveHub } from '../live.js';
+import { recordMoment } from './moments.js';
 import { lockGame, type Tx } from './places.js';
 
 /** How often airdrops are checked: people are standing there waiting for it to land. */
@@ -11,7 +12,8 @@ export const AIRDROP_CHECK_MS = 3000;
 /** Takes an airdrop off the map. The photos taken there stay, as ones taken anywhere. */
 export async function removeAirdrop(tx: Tx, id: number) {
   await tx.update(gamePhotos).set({ hotspotId: null }).where(eq(gamePhotos.hotspotId, id));
-  await tx.delete(gameHotspots).where(eq(gameHotspots.id, id));
+  const [drop] = await tx.delete(gameHotspots).where(eq(gameHotspots.id, id)).returning();
+  if (drop?.landed) await recordMoment(tx, drop.gameId, { kind: 'airdrop_end', id });
 }
 
 /**
@@ -32,7 +34,8 @@ export async function moveAirdrops(db: Database, hub: LiveHub, now = new Date())
         .update(gameHotspots)
         .set({ landed: true })
         .where(and(mine, eq(gameHotspots.landed, false), lte(gameHotspots.landsAt, now)))
-        .returning({ id: gameHotspots.id });
+        .returning({ id: gameHotspots.id, lat: gameHotspots.lat, lng: gameHotspots.lng });
+      for (const drop of landed) await recordMoment(tx, gameId, { kind: 'airdrop', ...drop }, now);
       if (landed.length > 0) {
         await tx.insert(gameEvents).values(
           landed.map(() => ({

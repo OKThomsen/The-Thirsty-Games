@@ -8,6 +8,7 @@ import {
 } from '@thirsty/core';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import { gameHotspots, tributes } from '../db/schema.js';
+import { recordPosition } from './moments.js';
 import { atBar, type Db } from './places.js';
 
 type Counter = 'zoneDamage' | 'hazardDamage' | 'healed' | 'itemsTaken';
@@ -38,6 +39,7 @@ export async function trackMovement(
   tribute: Tribute,
   spot: LatLng & { accuracyM: number | null },
 ) {
+  await recordPosition(db, tribute, spot);
   const stats: TributeStats = tribute.stats;
   const change: TributeStats = {};
   const accurate = spot.accuracyM === null || spot.accuracyM <= WALK_MAX_ACCURACY_M;

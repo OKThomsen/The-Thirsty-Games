@@ -40,6 +40,29 @@ export interface RecapVideo {
   uploadedAt: string;
 }
 
+/** The recap video the app makes from a finished game, until it's put on the public page. */
+export interface RecapDraft {
+  /** Which attempt this is: a cancelled one that's still finishing up is ignored. */
+  id: string;
+  status: 'queued' | 'rendering' | 'ready' | 'failed';
+  /** 0–1. */
+  progress: number;
+  startedAt: string;
+  /** Once ready: a file in RECAPS_DIR. */
+  file?: string;
+  size?: number;
+  durationS?: number;
+}
+
+/** What the map showed at some point in a game, for the recap video. */
+export type Moment =
+  | { kind: 'zone'; from: Circle; to: Circle; endsAt: string }
+  | { kind: 'hazard'; id: number; name: string; area: Circle | null; district: string | null }
+  | { kind: 'hazard_end'; id: number }
+  | { kind: 'airdrop'; id: number; lat: number; lng: number }
+  | { kind: 'airdrop_end'; id: number }
+  | { kind: 'airstrike'; hotspotId: number; lat: number; lng: number; radiusM: number };
+
 /** Gamemasters. Created only with the CLI (src/cli/gm.ts); never through the API. */
 export const gamemasters = pgTable('gamemasters', {
   id: serial('id').primaryKey(),
@@ -130,6 +153,8 @@ export const games = pgTable('games', {
   testMode: boolean('test_mode').notNull().default(false),
   /** The recap video shown on the game's public page. */
   recap: jsonb('recap').$type<RecapVideo>(),
+  /** A recap video being made by the app, or made and waiting for the gamemaster's approval. */
+  recapDraft: jsonb('recap_draft').$type<RecapDraft>(),
   /** The battle video the gamemaster put on /live, and when (a newer pick plays again). */
   liveVideo: jsonb('live_video').$type<{ id: number; at: string }>(),
 });
@@ -219,6 +244,44 @@ export const tributes = pgTable(
     penaltyLog: jsonb('penalty_log').$type<PenaltyLog>().notNull().default({}),
   },
   (t) => [uniqueIndex('tributes_game_user').on(t.gameId, t.userId)],
+);
+
+/**
+ * Where living tributes were during a running game, thinned out (recordPosition): only for the
+ * recap video. Deleted with the game.
+ */
+export const tributePositions = pgTable(
+  'tribute_positions',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    tributeId: integer('tribute_id')
+      .notNull()
+      .references(() => tributes.id, { onDelete: 'cascade' }),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('tribute_positions_tribute').on(t.tributeId, t.id),
+    index('tribute_positions_game').on(t.gameId),
+  ],
+);
+
+/** Zone shrinks, hazards, airdrops and airstrikes as they came and went, for the recap video. */
+export const gameMoments = pgTable(
+  'game_moments',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    moment: jsonb('moment').$type<Moment>().notNull(),
+  },
+  (t) => [index('game_moments_game').on(t.gameId)],
 );
 
 export const EVENT_KINDS = [

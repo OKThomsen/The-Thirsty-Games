@@ -4,6 +4,7 @@ import type { Database } from '../db/client.js';
 import { airstrikes, gameEvents, gameHotspots, games, tributes, users } from '../db/schema.js';
 import { avatarUrl } from '../avatars.js';
 import type { LiveHub } from '../live.js';
+import { recordMoment } from './moments.js';
 import { atBar, freshPosition, lockGame, type Db, type Tx } from './places.js';
 import { positionOf } from './state.js';
 import { bumpStats } from './stats.js';
@@ -80,6 +81,8 @@ export async function landAirstrike(tx: Tx, strike: typeof airstrikes.$inferSele
   const [place] = await tx.select().from(gameHotspots).where(eq(gameHotspots.id, strike.hotspotId));
   await tx.update(airstrikes).set({ status: 'landed' }).where(eq(airstrikes.id, strike.id));
   if (!place || place.ruined) return null;
+  const { id: hotspotId, lat, lng, radiusM } = place;
+  await recordMoment(tx, strike.gameId, { kind: 'airstrike', hotspotId, lat, lng, radiusM }, now);
   return explodePlace(tx, strike.gameId, place, strike.damage, now, {
     cause: 'airstrike',
     news: `✈ An airstrike flattened ${place.name}!`,

@@ -8,6 +8,7 @@ import {
   gameEvents,
   gameHazards,
   gameHotspots,
+  tributePositions,
   games,
   tributes,
   users,
@@ -52,6 +53,15 @@ export async function hazardsOf(db: Database, gameId: number): Promise<Hazard[]>
   }));
 }
 
+async function hasTracks(db: Database, gameId: number) {
+  const [row] = await db
+    .select({ id: tributePositions.id })
+    .from(tributePositions)
+    .where(eq(tributePositions.gameId, gameId))
+    .limit(1);
+  return row !== undefined;
+}
+
 /** A game as the gamemaster (and /live) sees it: everything, positions and private news included. */
 export async function gameState(db: Database, gameId: number) {
   const [game] = await db.select().from(games).where(eq(games.id, gameId));
@@ -84,6 +94,15 @@ export async function gameState(db: Database, gameId: number) {
     status: game.status,
     testMode: game.testMode,
     recap: game.recap ? { type: game.recap.type, size: game.recap.size } : null,
+    recapDraft: game.recapDraft && {
+      id: game.recapDraft.id,
+      status: game.recapDraft.status,
+      progress: game.recapDraft.progress,
+      size: game.recapDraft.size ?? null,
+      durationS: game.recapDraft.durationS ?? null,
+    },
+    /** Whether the tributes' walks were kept: games from before the app did have none. */
+    hasTracks: game.status === 'finished' && (await hasTracks(db, gameId)),
     zone: game.zone,
     zoneShrink: game.zoneShrink,
     loot: game.loot,

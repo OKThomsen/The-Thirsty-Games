@@ -11,7 +11,91 @@ export const formatBytes = (n: number) =>
     ? `${(n / 1024 ** 3).toFixed(1)} GB`
     : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`;
 
-/** A finished game: attach the recap video shown on its public page. */
+/** Lets the app make the recap video, then watch it before it goes on the public page. */
+function MakeRecap({ state }: { state: GameState }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const draft = state.recapDraft;
+  const act = async (method: 'POST' | 'DELETE', path = '') => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/games/${state.id}/recap-video${path}`, { method });
+    } catch {
+      setError('That did not work. Try again.');
+    }
+    await queryClient.invalidateQueries({ queryKey: ['game', state.id] });
+    setBusy(false);
+  };
+  const source = `/api/games/${state.id}/recap-video`;
+  const making = draft?.status === 'queued' || draft?.status === 'rendering';
+  return (
+    <div className="stack">
+      {making ? (
+        <>
+          <progress value={draft.progress} max={1} />
+          <span className="small">
+            {draft.status === 'queued'
+              ? 'Waiting for another video to finish…'
+              : `Making the video… ${Math.round(draft.progress * 100)}%.`}{' '}
+            You can leave this page.
+          </span>
+          <div className="row">
+            <button className="ghost" disabled={busy} onClick={() => void act('DELETE')}>
+              Stop
+            </button>
+          </div>
+        </>
+      ) : draft?.status === 'ready' ? (
+        <>
+          <video className="recap-video" key={draft.id} controls preload="metadata" src={source} />
+          <span className="small">
+            Only you see this until you publish it
+            {draft.durationS !== null &&
+              ` · ${Math.floor(draft.durationS / 60)}:${String(Math.round(draft.durationS % 60)).padStart(2, '0')}`}
+            {draft.size !== null && ` · ${formatBytes(draft.size)}`}
+          </span>
+          <div className="row">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => void act('POST', '/publish')}
+            >
+              {state.recap ? 'Replace the published video' : 'Publish it'}
+            </button>
+            <a className="button ghost" href={source} download={`${state.name}.mp4`}>
+              Download
+            </a>
+            <button className="ghost" disabled={busy} onClick={() => void act('DELETE')}>
+              Throw away
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted small">
+            The app can make one: the tributes walking the map, their photos, the fights and the
+            results, in the order it happened.
+            {!state.hasTracks &&
+              ' This game was played before walks were kept, so the tributes only move between their photos.'}
+          </p>
+          {draft?.status === 'failed' && (
+            <p className="error small">Making the video failed. You can try again.</p>
+          )}
+          <div className="row">
+            <button className="primary" disabled={busy} onClick={() => void act('POST')}>
+              🎬 Create recap video
+            </button>
+          </div>
+        </>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </div>
+  );
+}
+
+/** A finished game: make or attach the recap video shown on its public page. */
 export function RecapTool({ state }: { state: GameState }) {
   const queryClient = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -65,8 +149,9 @@ export function RecapTool({ state }: { state: GameState }) {
           {formatBytes(state.recap.size)}.
         </p>
       ) : (
-        <p className="muted small">No video yet.</p>
+        <p className="muted small">No video on the page yet.</p>
       )}
+      <MakeRecap state={state} />
       {progress !== null ? (
         <div className="stack">
           <progress value={progress} max={1} />
@@ -87,8 +172,8 @@ export function RecapTool({ state }: { state: GameState }) {
               e.target.value = '';
             }}
           />
-          <button className="primary" onClick={() => input.current?.click()}>
-            {state.recap ? 'Replace video' : 'Upload video'}
+          <button onClick={() => input.current?.click()}>
+            {state.recap ? 'Upload another' : 'Upload your own'}
           </button>
           {state.recap &&
             (confirmRemove ? (

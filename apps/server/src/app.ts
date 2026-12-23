@@ -11,6 +11,7 @@ import { authRoutes } from './routes/auth.js';
 import { gameRoutes } from './routes/games.js';
 import { playerRoutes } from './routes/player.js';
 import { avatarRoutes, battleVideoRoutes, publicRoutes, recapRoutes } from './routes/public.js';
+import { failInterruptedReplays, stopAllReplays } from './replay/job.js';
 import { resumeProcessing } from './games/battleVideos.js';
 import { userRoutes } from './routes/users.js';
 import { wsRoutes } from './routes/ws.js';
@@ -55,7 +56,9 @@ export async function buildApp({
   await app.register(avatarRoutes, { prefix: '/api', db, photosDir });
   // Battle videos that were being converted when the server stopped.
   app.addHook('onReady', () => resumeProcessing(db, hub, photosDir, app.log));
-  await app.register(recapRoutes, { prefix: '/api', db, hub, recapsDir });
+  await app.register(recapRoutes, { prefix: '/api', db, hub, recapsDir, photosDir });
+  app.addHook('onReady', () => failInterruptedReplays(db, recapsDir));
+  app.addHook('onClose', async () => stopAllReplays());
 
   if (webDist) {
     await app.register(fastifyStatic, { root: webDist, wildcard: false });

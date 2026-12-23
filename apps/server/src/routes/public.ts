@@ -6,6 +6,7 @@ import type { Database } from '../db/client.js';
 import { battleVideos, arenas, gamePhotos, games, tributes, users } from '../db/schema.js';
 import { AVATAR_TYPES, avatarsDir } from '../avatars.js';
 import { buildRecap } from '../games/recap.js';
+import { startReplay, stopReplay } from '../replay/job.js';
 import { battlesDir } from '../games/battleVideos.js';
 import type { LiveHub } from '../live.js';
 import { contentType, mediaName, removeMedia, saveUpload, sendMedia } from '../media.js';
@@ -214,8 +215,78 @@ export const recapRoutes: FastifyPluginAsync<{
   db: Database;
   hub: LiveHub;
   recapsDir: string;
-}> = async (app, { db, hub, recapsDir }) => {
+  photosDir: string;
+}> = async (app, { db, hub, recapsDir, photosDir }) => {
   app.addHook('preHandler', requireGamemaster);
+
+  /**
+   * Makes a recap video from everything that happened in a finished game. It becomes a draft only
+   * the gamemaster sees, until they publish it.
+   */
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/recap-video',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      if (!game) return reply.code(404).send({ error: 'not_found' });
+      if (game.status !== 'finished' || !game.startedAt)
+        return reply.code(409).send({ error: 'not_finished' });
+      const old = game.recapDraft;
+      if (old?.status === 'queued' || old?.status === 'rendering')
+        return reply.code(409).send({ error: 'already_making' });
+      await startReplay({ db, hub, log: app.log, recapsDir, photosDir }, game.id);
+      if (old?.file) await removeMedia(recapsDir, old.file);
+      return reply.code(202).send({ ok: true });
+    },
+  );
+
+  /** Stops making the video, or throws the draft away. */
+  app.delete<{ Params: { id: number } }>(
+    '/games/:id/recap-video',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      if (!game?.recapDraft) return reply.code(404).send({ error: 'not_found' });
+      await db.update(games).set({ recapDraft: null }).where(eq(games.id, game.id));
+      stopReplay(game.id);
+      if (game.recapDraft.file) await removeMedia(recapsDir, game.recapDraft.file);
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+
+  /** The draft, for the gamemaster to watch. */
+  app.get<{ Params: { id: number } }>(
+    '/games/:id/recap-video',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      if (!game?.recapDraft?.file) return reply.code(404).send({ error: 'not_found' });
+      return sendMedia(request, reply, join(recapsDir, game.recapDraft.file), 'video/mp4');
+    },
+  );
+
+  /** Puts the draft on the game's public page, in place of the video there. */
+  app.post<{ Params: { id: number } }>(
+    '/games/:id/recap-video/publish',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const [game] = await db.select().from(games).where(eq(games.id, request.params.id));
+      const draft = game?.recapDraft;
+      if (!game || !draft?.file) return reply.code(404).send({ error: 'not_found' });
+      const recap = {
+        file: draft.file,
+        type: 'video/mp4',
+        size: draft.size ?? 0,
+        uploadedAt: new Date().toISOString(),
+      };
+      await db.update(games).set({ recap, recapDraft: null }).where(eq(games.id, game.id));
+      if (game.recap) await removeMedia(recapsDir, game.recap.file);
+      hub.gameChanged(game.id);
+      return reply.code(204).send();
+    },
+  );
+
   // The video arrives as the raw request body: streamed to disk, never held in memory.
   app.addContentTypeParser(/^video\//, (_request, _payload, done) => done(null));
   app.addContentTypeParser('application/octet-stream', (_request, _payload, done) => done(null));
